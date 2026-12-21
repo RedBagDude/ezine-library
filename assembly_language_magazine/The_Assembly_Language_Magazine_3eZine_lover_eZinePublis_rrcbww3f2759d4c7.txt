@@ -1,0 +1,354 @@
+JOURNAL: assembly_language_magazine
+TITULO: The Assembly Language Magazine 3 • Neperos
+URL: https://www.neperos.com/article/rrcbww3f2759d4c7
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+;~
+ DECHEX:                         ;THIS ROUTINE WILL TAKE A [CL] (MAX 5) DIGIT
+                                ;ASCII DECIMAL NUMBER POINTED TO BY SI AND
+                                ;RETURN A 4 DIGIT HEX NUMBER IN AX.*
+                XOR     DH,DH
+                XOR     AX,AX
+TRY:            CMP     CL,1
+                JBE     LASTA
+                MOV     DL,[SI]
+                SUB     DL,"0"
+                ADD     AX,DX
+                MOV     BX,AX
+                SHL     AX,1
+                SHL     AX,1
+                SHL     AX,1
+                ADD     AX,BX
+                ADD     AX,BX
+                INC     SI
+                LOOP    TRY
+LASTA:           MOV     DL,[SI]
+                SUB     DX,"0"
+                ADD     AX,DX
+                RET
+
+
+HEXDEC:         ;THIS ROUTINE WILL TAKE A 4DIGIT HEXADECIMAL NUMBER IN AX AND
+                ;RETURNS A 5 DIGIT ASCII IN BH,BL,DH,DL,AL.
+                ;TIME AVERAGES ABOUT 140 CLOCKS PER DIGIT
+                ;LEADING 0'S ARE SUPRESSED
+                MOV     BX,0
+                MOV     CX,0
+                MOV     DX,0
+A10K:           CMP     AX,10000
+                JB      A1K
+                SUB     AX,10000
+                INC     BH
+                JMP     A10K
+A1K:            CMP     AX,1000
+                JB      HUNDREDS
+                SUB     AX,1000
+                INC     BL
+                JMP     A1K
+HUNDREDS:       CMP     AX,100
+                JB      TENS
+                SUB     AX,100
+                INC     DH
+                JMP     HUNDREDS
+;page 12
+
+TENS:           CMP     AX,10
+                JB      UNITS
+                SUB     AX,10
+                INC     DL
+                JMP     TENS
+UNITS:
+                MOV     AH,'0'
+                ADD     BH,AH
+                ADD     BL,AH
+                ADD     DH,AH
+                ADD     DL,AH
+                ADD     AL,AH
+                CMP     BH,AH
+                JNZ     UEND
+                MOV     BH,020H
+U1:
+                CMP     BL,AH
+                JNZ     UEND
+                CMP     BH,020H
+                JNZ     UEND
+                MOV     BL,020H
+                CMP     DH,AH
+                JNZ     UEND
+                CMP     BL,020
+                JNZ     UEND
+                MOV     DH,020H
+                CMP     DL,AH
+                JNZ     UEND
+                CMP     DH,020
+                JNZ     UEND
+                MOV     DL,020H
+UEND:
+                RET
+
+MOV_ASCII:                              ;THIS TAKES THE DIGITS PRODUCED BY
+                                        ;HEXDEC AND PUTS THEM AT DS:SI
+                MOV     [SI],BH
+                INC     SI
+                MOV     [SI],BL
+                INC     SI
+                MOV     [SI],DH
+                INC     SI
+                MOV     [SI],DL
+                INC     SI
+                MOV     [SI],AL
+                RET
+;~
+; High Res screen A/B toggler for Sperry PC, the best PC around
+; Written for MASM 4.0
+code    segment para public 'code'
+        assume cs:code,ds:code,es:code
+        org     0100h           ; .COM format
+start   proc    far
+
+; Equates - ports, locations, values
+; Using equates makes the program much easier to change later;
+; to use a different scancode here, for example, you would just
+; change the equate for "esc".
+         if1                    ; only assemble equates on pass 1
+portB    equ    61h             ; 8259 port B - used to clear scancode
+keyport  equ    60h             ; 8259 port A - keyboard scan codes
+esc      equ    01h             ; scan code for Escape key
+hibiton  equ    80h             ; hi bit on for keybreak scan code & reset
+hibitof  equ    7fh             ; hi bit off for keybd reset
+DOS_area equ    40h             ; segment of BIOS/DOS data area
+shftstat equ    17h             ; keybd shft status flag in DOS area
+shift    equ    00000011b       ; value for shftstat meaning either shift is on
+eoi      equ    20h             ; end of interrupt flag
+comdport equ    20h             ; 8259 command port
+         endif
+
+begcode:
+        jmp     implant         ; jump around interrupt handler code
+begres:         ; area to remain core resident
+
+rescode proc                    ; keystroke causes jump to resident code here
+
+        jmp     oversign        ; jump over memory signature
+        db      'abGN'          ; program signature in memory
+; I use my initials in uppercase and a 2-byte program ID in lowercase
+
+; Variables
+
+mode    db      0               ; superimpose mode: 0-A,1-B,2-Both,3-None
+oldint9 dw      0,0             ; doubleword value of old int9 vector
+
+oversign:       ; start of code for new interrupt 09h handler
+
+        push    ax              ; save that register
+        push    ds              ; save DS.
+        mov     ax,DOS_area     ; DOS data segment
+        mov     ds,ax           ;   now covered by DS
+        test    byte ptr ds:[shftstat],shift ; is a shift being held now?
+        jz      normal          ; nope, not a hot key, pass it on to old int
+        in      al,keyport      ; yes, get keyboard scan code
+        cmp     al,esc+hibiton  ; was it release of escape?
+        je      abnorm          ; yes, lose that scan code
+        cmp     al,esc          ; was it an escape?
+        jne     normal          ; nope, skip the important stuff
+;
+        mov     al,mode         ; get mode
+        cmp     al,2h           ; both screens on?
+
+;page 15
+
+        je      aonly           ; yes, go back to first
+        add     al,1h           ; add 1 to hi nybble to go  B to A to AB
+        jmp     nextmode        ; and go put it back
+aonly:                  ; start back with screen A only
+        xor     al,al           ; turn off
+nextmode:               ; put in new mode and quit
+        mov     mode,al         ; move in new mode
+        mov     ah,15h          ; set superimpose mode function of int 10h
+        int     10h             ; and go change mode
+        jmp     abnorm          ; lose scan code
+;
+
+abnorm:         ; abnormal handling of scan code.  to the bit bucket with it.
+        in      al,portB        ; get portB
+        or      al,hibiton      ; set acknowledge / clear keyboard bit
+        out     portB,al        ; and out it again
+        and     al,hibitof      ; clear ack bit
+        out     portB,al        ; out that, enabling keyboard again
+        cli                     ; no interruptions please, Mrs. a-Whiggins
+        mov     al,eoi          ; end-of-interrupt command
+        out     comdport,al     ; send it to the 8259
+        pop     ds              ; restore
+        pop     ax              ;   registers
+        sti                     ; interruptable again
+        iret                    ; quit without performing normal interrupt
+
+normal:         ; not hot key, pass scan code on to normal (maybe) int9
+        pop     ds              ; restore all
+        pop     ax              ;   registers I messed with
+        jmp     dword ptr cs:oldint9    ; goto old int9 handler
+
+
+; all code from here out is based on Norton's guide, and I use it in
+; all my TSR's.
+
+reslen  equ     endres - begres         ; length of new resident code
+strtres equ     begres - begcode + 100h ; start of resident code
+psplen  equ     5ch                     ; length of necessary PSP
+
+implant:        ; code to put new int 9 front end in core
+        mov     ax,3509h        ; get int vector function
+        int     21h             ; get vector of interrupt 9 handler
+        cmp     es:[bx+3],'ba'  ; am I already loaded?
+        jne     fresh           ; nope, go install
+        cmp     es:[bx+5],'NG'  ; make sure I'm not already in
+        jne     fresh           ; naaah, go install
+        lea     dx,cs:stalemsg  ; DX points to already installed message
+        mov     ah,09h          ; DOS display string func
+        int     21h             ; go display message
+        int     20h             ; and quit
+
+fresh:
+        lea     dx,cs:instlmsg  ; DX points to installation message
+        mov     ah,09h          ; display string function
+        int     21h             ; give the user the poop
+        mov     ax,3509h        ; get int vector function
+        int     21h             ; get vector of old interrupt 9 handler
+        mov     oldint9,bx      ; int location in ES:BX, save it
+;page 16
+
+        mov     oldint9+2,es    ; "
+        mov     ax,2509h        ; set new interrupt 9 vector to me
+        mov     dx,offset rescode       ; address of which is in DX
+        int     21h             ; go do it
+        push    cs              ; DS and ES both end
+        pop     es              ; up pointing at
+        push    cs              ; code area
+        pop     ds              ; "
+        mov     di,psplen       ; where program will end up
+        mov     si,strtres      ; start of resident code
+        mov     cx,reslen       ; amount of resident code to move
+        cld                     ; go forward in move
+        rep movsb               ; move code back in mem
+        mov     dx,psplen + reslen      ; DX pointing to next free paragraph
+        mov     ax,3100h        ; keep, return code of 0
+        int     21h             ; terminate
+
+stalemsg db     'Screen A/B toggle is already installed and active!',13,10,7,7
+instlmsg db      'High Res Screen A/B toggle',13,10
+        db      'Shift/Escape toggles screen A only, then B only, then A/B.'
+        db      13,10,'$'
+
+start   endp
+code    ends
+        end     start
+; BUGOUT.COM
+; Program to add wimpy "soft" breakout key to DEBUG and SYMDEB
+;
+; MASM compatible source code
+;
+; Hitting the '5' on keypad forces an int 3 (debug breakpoint)
+; After breakpoint, add 1 to IP register and trace through IRET
+;
+; By Garrett P. Nievin
+;
+; (BTW, to add a hardware breakout switch just put a switch between
+; pins 17 (NMI) and 40 (+5V) on your 8088 chip, and a switch between
+; pins 21 (RESET) and 40 will do a system reset/reboot.)
+
+
+code    segment para public 'code'
+        assume cs:code,ds:nothing,es:nothing
+        org     0100h
+
+hotkey  equ     4ch         ; scan code for hot key = "5" on keypad
+portA   equ     60h         ; 8255A port A, usually keybd scan code
+portB   equ     61h         ; 8255A port B, various switches
+release equ     80h         ; hi bit in scan code means key release
+hibiton equ     80h         ; hi bit in byte for or'ing in
+hbitoff equ     7fh         ; hi bit in byte for and'ing out
+
+start   proc    far
+begcode:
+    jmp  implant            ; jump around interrupt handler code
+begres:                     ; area to remain core resident
+rescode  proc               ; keystroke causes jump to here
+    jmp  over               ; jump over memory signature
+    db  'bcGN'              ; program signature in memory
+over:                       ;
+    sti                     ; allow interrupts
+    push ax                 ; save that register
+    in   al,portA           ; get keyboard scan code
+    cmp  al,hotkey          ; hotkey?
+    jne  normal             ; yes, go hanlit
+    push dx                 ; save register
+    mov  dx,0020h           ; port 20h = PIC port to send EOI to
+    mov  al,dl              ; 20h turns on EOI bit
+    out  dx,al              ; tell interrupt controller we be done
+    pop  dx                 ; restore register
+    in   al,portB           ; get portB
+    or   al,hibiton         ; set acknowledge / clear keyboard bit
+    out  portB,al           ; and out it again
+    and  al,hbitoff         ; clear ack bit
+    out  portB,al           ; out that, enabling keyboard again
+    pop  ax                 ; restore original register
+    int  3                  ;
+    iret                    ;
+
+;page 18
+
+normal:                     ;
+    pop  ax                 ; restore that register
+    jmp  dword ptr cs:oldint9    ; goto old int9 handler
+oldint9  dw  0,0            ; doubleword value of old int9 vector
+rescode  endp
+
+endres:                     ; end of core res area
+
+reslen  equ endres - begres           ; length of new resident code
+strtres equ begres - begcode + 100h   ; start of resident code
+psplen  equ 5ch                       ; length of necessary PSP
+
+implant:                    ; code to put new int 9 front end in core
+    mov  ax,3509h           ; get int vector function
+    int  21h                ; get vector of interrupt 9 handler
+    cmp  es:[bx+3],'cb'     ; already loaded?
+    jne  fresh              ; nope, go install
+    cmp  es:[bx+5],'NG'     ; make sure
+    jne  fresh              ; naaah, go install
+    lea  dx,cs:stalemsg     ; DX points to already installed message
+    mov  ah,09h             ; DOS display string func
+    int  21h                ; go display message
+    mov  ax,4cffh           ; terminate with code = 0xff
+    int  21h                ;
+
+fresh:
+    lea  dx,cs:instlmsg     ; DX points to installation message
+    mov  ah,09h             ; display string function
+    int  21h                ; give the user the poop
+    mov  ax,3509h           ; get int vector function
+    int  21h                ; get vector of old interrupt 9 handler
+    mov  oldint9,bx         ; int location in ES:BX, save it
+    mov  oldint9+2,es       ; "
+    mov  ax,2509h           ; set new interrupt 9 vector to me
+    mov  dx,offset rescode  ; address of which is in DX
+    int  21h                ; go do it
+    push cs                 ; DS and ES both end
+    pop  es                 ; up pointing at
+    push cs                 ; code area
+    pop  ds                 ; "
+    mov  di,psplen          ; where program will end up
+    mov  si,strtres         ; start of resident code
+    mov  cx,reslen          ; amount of resident code to move
+    cld                     ; go forward in move
+    rep  movsb              ; move code back in mem
+    mov  dx,psplen + reslen ; DX pointing to next free paragraph
+    mov  ax,3100h           ; keep, return code of 0
+    int  21h                ; terminate
+stalemsg db 'Bugout already resident.',10,13,7,'$'
+instlmsg db 'Bugout loaded and active, keypad-5 is break key.',10,13,'$'
+start    endp
+code     ends
+    end  start

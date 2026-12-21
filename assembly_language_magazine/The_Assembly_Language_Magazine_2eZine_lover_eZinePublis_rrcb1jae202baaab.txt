@@ -1,0 +1,1046 @@
+JOURNAL: assembly_language_magazine
+TITULO: The Assembly Language Magazine 2 • Neperos
+URL: https://www.neperos.com/article/rrcb1jae202baaab
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+Useful Shareware:
+          1029ref                       DOS and Pc Tech Reference
+          inter                         Complete interrupt listing
+          @last200                      Pop up tables
+          LW86                          Pop up instruction summary
+          Qedit                         Text editor
+          A86                           Assembler
+          D86                           Symbolic Debugger
+               AH=4Bh    EXEC function number within INT 21h
+               AL=0      specify "load and execute"
+               DX        points to program name,
+                              i.e. 'C:\MYSTUFF\RUNME.EXE'
+               ES:BX     points to the "EXEC control block", defined
+                         as follows:
+                           WORD   segment of environment block to pass
+                               if 0 defaults to parent block.
+                               environment is assumed to be at offset 0
+                               within this segment
+                           DWORD  pointer to command tail
+                           DWORD  pointer to 1st FCB
+                           DWORD  pointer to 2nd FCB
+;Ed -This is the source code on FASTPRINT
+        jmp     install ; This will be a .COM
+
+db cr, '   ', cr, lf     ; On most displays, if this file is TYPEed,
+               ; these 3 spaces will erase
+               ; the 3 characters in the JMP instruction above.
+message0:
+     db   'FASTPRIN 0.0 Copyright 1989 by Dennis Yelle,'
+     db   ' PO Box 62276, Sunnyvale CA 94088'
+     db   cr, lf
+message0_len = $ - message0
+     db   'Last change:  Mar 4, 1989', cr, lf
+
+db 26     ; This 26 is a control-Z, the DOS EOF character.
+     ; I put it here so that if someone TYPEs this .COM file,
+     ; only the characters before the 26 will be printed on the screen.
+
+id_size = $ - 0100
+
+;    To assemble this program, put the source in a file called
+;    FASTPRIN.8 and then type
+;    A86 FASTPRIN.8
+;    This will produce a file called FASTPRIN.COM directly,
+;    in about 2 seconds!  No need to run a linker!
+;    The program A86.COM is available from many BBSs in an .ARC file
+;    that starts with A86.
+;    In particular, A86.COM is available from the "AsmLang and CFS" BBS
+;    (Opus 1:143/37) 408-259-2223 in the file A86V319A.ZIP.
+;    Or HomeBase 408-988-4004 in the file A86V309A.ARC.
+;    Or PDSE     408-745-0880 in the file A86V314A.ARC.
+;
+;    FASTPRIN installs a TSR which speeds up the printing done by the
+;    DOS PRINT command by calling INT 02FH with AX = 0080H whenever the
+;    system is idle.  We know the system is idle whenever:
+;
+;    1. INT 016 is called with AH = 0 and there are no characters in
+;       the keyboard buffer.  or
+;    2. INT 015 is called with AH = 090.  This will only happen on an AT.
+;
+;    Termination codes:
+;         0 - Successfully installed.
+;         1 - Unable to determine if already installed, installed anyway.
+;         2 - Already installed.
+;
+;    If this program has been helpful to you, then please send a
+;    small gift to the author, Dennis Yelle, PO Box 62276,
+;    Sunnyvale, CA  94088.  A gift of $10 is suggested.
+
+cr = 0d
+lf = 0a
+
+     even
+old_int_15 dw 2 dup (?)
+old_int_16 dw 2 dup (?)
+
+get_vect macro
+     push es
+#rx1l
+     mov  ax, 03500 + 0#x
+
+
+     int  021
+     mov  old_int_#x, bx
+     mov  old_int_#x[2], es
+#er
+     pop  es
+#em
+
+set_vect macro
+#rx1l
+     mov  dx, offset new_int_#x
+     mov  ax, 02500 + 0#x
+     int  021
+#er
+#em
+
+new_int_16:
+     pushf
+     sti
+     test ah,ah
+     jz   wait_16
+     popf
+     jmp  cs: d old_int_16
+
+wait_16_loop:
+     mov  ax, 0080
+     int  02f       ; Do some printing.
+wait_16:
+     mov  ah, 1
+     int  016       ; Are any chars ready?
+     jz   wait_16_loop   ; Jump if not.
+     mov  ah, 0
+     popf
+     jmp  cs: d old_int_16
+
+new_int_15:
+     pushf
+     sti
+     cmp  ah, 090
+     je   idle
+     popf
+     jmp  cs: d old_int_15
+
+idle:
+     push ax
+     mov  ax, 0080
+     int  02f       ; Do some printing.
+     pop  ax
+     popf
+     jmp  cs:d old_int_15
+
+end_of_resident:
+;---------------------------------------------------------
+
+install:
+     mov  ah, 040
+     mov  bx, 1          ; Write to stdout
+     mov  dx, message0
+     mov  cx, message0_len
+     int  021
+     mov  ah, 052
+
+
+     int  021
+     mov  ax, es:[bx-2]
+     mov  dx, ds
+     dec  dx
+     cld
+find:
+     cmp  ax, dx
+     je   install_it
+     ja   mem_bad
+     mov  es, ax
+     mov  si, 0100
+     mov  di, 0110
+     mov  cx, id_size/2
+     repe cmpsw
+     je   already_installed
+     stc
+     adc  ax, es:[3]
+     jnc  find
+mem_bad:
+     mov  w installed_msg, mem_bad_msg
+     inc  b term_code
+install_it:
+     get_vect 15, 16
+     set_vect 15, 16
+
+     mov  ah, 049
+     mov  es, [02c]
+     int  021       ; Free the ENV segment.
+
+     mov  dx, installed_msg
+     mov  ah, 9
+     int  021       ; Print the INSTALLED message.
+
+     mov  ah, 031
+     mov  al, term_code
+     mov  dx, (end_of_resident+15)/16
+     int  021       ; Terminate and stay resident.
+;-------------------------------------------------------------
+
+already_installed:
+     mov  dx, ai_msg
+     mov  ah, 9
+     int  021       ; Print the message.
+     mov  ax, 04c02
+     int  021
+
+installed: db 'FASTPRIN is now installed.', cr, lf, '$'
+
+mem_bad_msg:
+db 'FASTPRIN was unable to determine if it was previously installed, or not,'
+db cr, lf,
+db 'so it installed itself anyway.', cr, lf, '$'
+
+ai_msg: db 'FASTPRIN was already installed.', cr, lf, '$'
+
+installed_msg dw installed
+term_code     db 0
+
+
+;THIS IS THE SOURCE CODE FOR THE EXEC FUNCTION ARTICLE
+;
+;THIS PROGRAM WITH FEW IF ANY SYNTAX CHANGES SHOULD BE COMPATIBLE WITH BOTH A86
+;AND MASM.
+;IT IS NOT DESIGNED TO BE A STAND ALONE PROGRAM OR EVEN USER FRIENDLY BUT A
+;BARE SHELL WITH WHICH TO PLAY AROUND WITH IN LEARNING TO USE THE DOS EXEC
+;FUNCTION
+;THE PROGRAM NAME SHOULD BE ENTERED BETWEEN THE QUOTE MARKS AT THE VARIABLE
+;-PROGRAM- AND ANY OTHER COMMAND LINE ARGUMENTS SHOULD BE ENTERED BETWEEN THE
+;QUOTE MARKS AT THE VARIABLE -COMMAND- BEFORE ASSEMBLY. MANY IMPROVEMENTS ARE
+;OBVIOUS, SUCH AS BEING ABLE TO ENTER THE NAMES AND ARGUMENTS FROM THE CONSOLE
+;BUT THESE ARE LEFT TO EXPERIMENTER.
+;THE ONE SOPHISTICATION IF YOU COULD CALL IT THAT IS THAT THE ERROR LEVEL OF
+;THE EXEC'D PROGRAM IS FETCHED, BUT NOTHING IS DONE WITH IT.
+CODE SEGMENT 'CODE'
+ASSUME CS:CODE,DS:CODE,ES:CODE,SS:CODE
+org     0
+PROG_ORG        LABEL   BYTE
+org     0100
+ENTRY:          JMP     START
+
+
+                db      32 DUP ('STACK   ')     ;THIS SETS ASIDE 256 BYTES-
+                                                ;REQUIRED DOS STACK
+STAK            LABEL   BYTE                    ;THIS MARKS TOP OF STACK
+
+THIS_SEG        DW      0               ;STORAGE FOR ADDRESS OF THIS SEGMENT
+
+CTL_LEN         DW      0               ;THIS IS THE START OF THE *****
+PROGRAM         DB      'c:\dos\list.com',0           ;ASCIIZ STRING OF PROGRAM TO
+EXEC
+
+CMDL            LABEL   BYTE            ;BEG ADDRESS OF COMMAND TAIL
+CMDLEN          DB      0               ;OFFSET CR - OFFSET COMMAND
+COMMAND         DB      'exec.asm'             ;THE COMMAND TAIL ITSELF
+CR              DB      0DH             ;TERMINATING CARRIAGE RETURN
+
+PARMS           LABEL   BYTE            ;ADDRESS OF PARAMETER TABLE
+ ENV            DW      0               ;POINTER TO ENVIRONMENT BLOCK
+                                        ;0 DEFAULTS TO PARENT
+ CMDLNLOW       DW      0               ;OFFSET OF COMMAND TAIL
+ CMDLNHI        DW      0               ;SEGMENT OF COMMAND TAIL
+ FCB11          DW      0               ;OFFSET  OF FCB1
+ FCB12          DW      0               ;SEGMENT OF FCB1
+ FCB21          DW      0               ;OFFSETT OF FCB2
+ FCB22          DW      0               ;SEGMENT OF FCB2
+MS1             DB      'DEALLOCATION ERROR',0DH,'$' ;MESSAGE #1
+MS2             DB      'EXEC ERROR',0DH,'$'         ;MESSAGE #2
+START:
+                CLI                     ;TURN OFF INTERRUPTS WHILE SWITCHING
+                                        ;STACK FRAMES
+                MOV     SP,OFFSET STAK  ;POINT STACK WHERE WE WANT IT
+                STI                     ;INTS OK NOW
+                MOV     AX,DS           ;BEING A COM PROGRAM DS CONTAINS THIS
+                                        ;SEGMENT
+                MOV     THIS_SEG,AX     ;PUT IT WHERE WE CAN GET IT EASILY
+RESIZE:
+                MOV     BX,(OFFSET PROG_END - OFFSET PROG_ORG)  ;FIND OUT
+                                        ;HOW BIG THE PROGRAM IS
+                MOV     CL,4            ;TURN THIS VALUE INTO PARAGRAPHS
+
+
+                SHR     BX,CL
+                                        ;
+                INC     BX              ;NEEDS 1 MORE TO CATCH OVERFLOW
+                MOV     AH,04AH         ;ASK FOR DEALLOCATION OF ALL BUT THIS
+                INT     021H
+                JNC     S1              ;IF CARRY BAD PROBLEM
+                MOV     AX,OFFSET MS1   ;POINT AX AT MESSAGE 1
+                JMP     END_ERROR       ;NOW LEAVE
+S1:
+                                ;AN ASSUMPTION IS MADE AT THIS POINT, THAT
+                                ;THERE IS ENOUGH MEMORY FOR THE PROGRAM TO BE
+                                ;EXEC'D TO OPERATE IN. IF NOT AN EXEC ERROR
+                                ;WILL BE RETURNED.
+
+                MOV     AX,OFFSET CR    ;FIND LENGTH OF COMMAND TAIL
+                SUB     AX,OFFSET CMDL  ;AND
+                MOV     CMDLEN,AL       ;PUT IT IN CMDLEN
+                MOV     DX,OFFSET CMDL  ;FILL IN THE COMMAND TAIL POINTER IN
+                                        ;THE PARAMETER BLOCK
+                MOV     CMDLNLOW,DX
+                MOV     CMDLNHI,DS
+                MOV     DX,OFFSET PROGRAM ;POINT DX AT PROGRAM NAME
+                MOV     ES,THIS_SEG     ;MAKE SURE ES IS POINTING AT THIS SEG
+                MOV     BX,OFFSET PARMS ;POINT BX AT PARAMETER BLOCK
+                MOV     AX,05CH         ;THIS IS OFFSET OF PARENT FCB1 BUT
+                                        ;COULD BE ANY INFO DESIRED TO PASS TO
+                                        ;CHILD THAT WOULD BE LOOKED FOR AT PSP
+                                        ;5CH
+                MOV     FCB11,AX        ;PUT IT IN PARAMETER BLOCK
+                MOV     FCB12,ES        ;DESIRED SEGMENT OF FCB1 DATA
+                MOV     AX,06CH         ;FILL IN FCB2. ABOVE COMMENTS APPLY
+                MOV     FCB21,AX
+                MOV     FCB22,ES
+                MOV     AH,04BH         ;THE EXEC FUNCTION
+                MOV     AL,0            ;LOAD AND EXECUTE
+PREX:
+                INT     021H            ;DOS
+                JNC     FINISHED        ;ALL ACCORDING TO PLAN
+                MOV     AX,OFFSET MS2   ;SOMETHING WRONG IN EXEC
+                JMP     SHORT END_ERROR
+FINISHED:
+                MOV     AH,04DH         ;TO REACH HERE THE CHILD MUST HAVE
+                                        ;TERMINATED. THIS REQUESTS THE
+                                        ;TERMINATION CODE
+                INT     021H            ;DOS TERMINATION CODE RETURNED IN AH
+                                        ;CHILD'S AL PASSED THROUGH
+                MOV     AH,04CH         ;TERMINATE THIS PROG
+                INT     021H
+END_ERROR:
+                MOV     DX,AX           ;SAVE THE MESSAGE ADDRESS TO DX
+                MOV     BX,1            ;DEVICE HANDLE IS CONSOLE
+                MOV     CX,20           ;20 BYTES IS ENOUGH FOR THE MESSAGE
+                MOV     AH,040H         ;WRITE TO DEVICE (CONSOLE)
+                INT     021H            ;DOS
+                MOV     AH,04CH         ;TERMINATE THIS PROGRAM
+                INT     021H
+
+PROG_END        LABEL   BYTE
+CODE            ENDS
+                END     ENTRY
+
+
+                PAGE    60,132
+                TITLE   EXMPLTSR.ASM - An example of a TSR program
+
+COMMENT~*********************************************************************
+*        --++**> This file is Copyright 1989 by David O'Riva <**++--        *
+*****************************************************************************
+*                                                                           *
+* Written for the Microsoft Macro Assembler version 5.1, DOS v2.0 - 3.3     *
+*                                                                           *
+* MUST BE CONVERTED INTO A .COM FILE BEFORE RUNNING!!!                      *
+*                                                                           *
+*       Anyone who wants to incorporate this code into their programs is    *
+* welcome to, as long as they don't try to sell this file as it is or any   *
+* unmodified piece of it, and leave this message in when distributing it.   *
+* If you do not abide by the rules, poltergeists will invade your home      *
+* and chain letters and junk mail will arrive by the ton.                   *
+*                                                                           *
+*                                                                           *
+*                  Short advertisement - use QEdit!                         *
+*           Available on your local friendly Bulletin Board                 *
+*                                                                           *
+****************************************************************************~
+.XLIST
+;
+; Macros used by this program
+;
+
+?PLevel         =       0
+
+PNPROC          MACRO   PNAME           ;;declare near public procedure
+                IF2
+                %OUT    Routine: &PNAME
+                ENDIF
+                PUBLIC  &PNAME
+&PNAME          PROC    NEAR
+?PLevel         =       ?PLevel+1       ;;next level of nesting
+@@SAVE_NAME     &PNAME,%?PLevel
+                ENDM
+
+PFPROC          MACRO   PNAME           ;;declare near public procedure
+                IF2
+                %OUT    Routine: &PNAME
+                ENDIF
+                PUBLIC  &PNAME
+&PNAME          PROC    FAR
+?PLevel         =       ?PLevel+1       ;;next level of nesting
+@@SAVE_NAME     &PNAME,%?PLevel
+                ENDM
+
+ENDPROC         MACRO
+@@REC_NAME      %?PLevel
+@@EP1           %@@TEMP
+?PLevel         =       ?PLevel-1
+                ENDM
+
+@@SAVE_NAME     MACRO   PNAME,LVL
+?PN&LVL         EQU     <&PNAME>
+                ENDM
+
+
+@@REC_NAME      MACRO   LVL
+@@TEMP          EQU     <?PN&LVL>
+                ENDM
+
+@@EP1           MACRO   PNAME
+&PNAME          ENDP
+                ENDM
+
+PUSHM           MACRO   LST
+IRP             REG,<&LST&>
+                PUSH    REG
+                ENDM
+                ENDM
+
+POPM            MACRO   LST
+IRP             REG,<&LST&>
+                POP     REG
+                ENDM
+                ENDM
+
+UPCASE          MACRO   REG
+                LOCAL   NOUP
+                CMP     REG,'a'
+                JB      NOUP
+                CMP     REG,'z'
+                JA      NOUP
+                SUB     REG,'a'-'A'
+NOUP:
+                ENDM
+
+@CHANGE_VECT    MACRO   INUM,GARB,NEW,GARB2,SAVEAREA
+                MOV     AX,0
+                MOV     ES,AX
+                MOV     AX,ES:[INUM*4]
+                MOV     DX,ES:[INUM*4+2]
+                MOV     WPTR CS:[SAVEAREA],AX
+                MOV     WPTR CS:[SAVEAREA+2],DX
+                MOV     AX,OFFSET CS:NEW
+                CLI
+                MOV     ES:[INUM*4],AX
+                MOV     ES:[INUM*4+2],CS
+                STI
+                ENDM
+
+@RESTORE_VECT   MACRO   INUM,GARB,SAVEAREA
+                MOV     AX,WPTR CS:[SAVEAREA]
+                MOV     DX,WPTR CS:[SAVEAREA+2]
+                CLI
+                MOV     DS:[INUM*4],AX
+                MOV     DS:[INUM*4+2],DX
+                STI
+                ENDM
+
+BPTR            EQU     <BYTE PTR>
+WPTR            EQU     <WORD PTR>
+DPTR            EQU     <DWORD PTR>
+CR              EQU     <13>
+LF              EQU     <10>
+JR              EQU     <JMP     SHORT>
+
+
+FALSE           EQU     <000H>
+TRUE            EQU     <0FFH>
+
+INT_CTRL        EQU     020H    ;Interrupt control port
+EOI             EQU     020H    ;Reset interrupt controller command
+KB_DATA         EQU     060H    ;Keyboard data port
+KB_CTRL         EQU     061H    ;Keyboard control port
+;
+;****************************************************************************
+;
+BIOSDATA        SEGMENT AT 00040H
+
+;----------------------------------------------------------------------------
+;Keyboard Data Area
+;----------------------------------------------------------------------------
+                ORG     00017H
+KB_FLAG         LABEL   BYTE
+
+;----- Shift flag equates within KB_FLAG
+
+        INS_STATE       EQU     80H     ;INSERT state is active
+        CAPS_STATE      EQU     40H     ;CAPS LOCK state toggled
+        NUM_STATE       EQU     20H     ;NUM LOCK state toggled
+        SCROLL_STATE    EQU     10H     ;SCROLL LOCK state toggled
+        ALT_SHIFT       EQU     08H     ;ALT key depressed
+        CTRL_SHIFT      EQU     04H     ;CTRL key depressed
+        LEFT_SHIFT      EQU     02H     ;left SHIFT key depressed
+        RIGHT_SHIFT     EQU     01H     ;right SHIFT key depressed
+
+                ORG     00018H
+KB_FLAG_1       LABEL   BYTE
+
+;----- Shift flag equates within KB_FLAG_1
+
+        INS_SHIFT       EQU     80H     ;INSERT key depressed
+        CAPS_SHIFT      EQU     40H     ;CAPS LOCK key depressed
+        NUM_SHIFT       EQU     20H     ;NUM LOCK key depressed
+        SCROLL_SHIFT    EQU     10H     ;SCROLL LOCK key depressed
+        HOLD_STATE      EQU     08H     ;suspend key has been toggled
+
+                ORG     00019H
+ALT_INPUT       LABEL   BYTE            ;storage for alternate keypad entry
+
+                ORG     0001AH
+BUFFER_HEAD     LABEL   WORD            ;pointer to head of keyboard buffer
+
+                ORG     0001CH
+BUFFER_TAIL     LABEL   WORD            ;pointer to tail of keyboard buffer
+
+                ORG     0001EH
+KB_BUFFER       LABEL   WORD            ;keyboard buffer
+
+                ORG     0003EH
+KB_BUFFER_END   LABEL   WORD
+                                       ;
+;----- HEAD = TAIL indicates that the buffer is empty
+
+        NUM_KEY         EQU     69      ;scan code for NUM LOCK
+        SCROLL_KEY      EQU     70      ;sc for SCROLL LOCK
+
+
+        ALT_KEY         EQU     56      ;sc for ALT key
+
+BIOSDATA        ENDS
+
+.list
+.lall
+;
+;****************************************************************************
+;
+CODE            SEGMENT PARA PUBLIC 'CODE'
+                ASSUME  CS:CODE,DS:CODE,ES:CODE,SS:CODE
+
+                ORG     02CH
+ENVIRONMENTSEG  LABEL   WORD
+
+                ORG     100H
+MAIN            PROC    FAR
+
+STACKTOP:                               ;allow the stack to overwrite the
+                                        ;command line in the PSP
+ENTRY:          JMP     INSTALL
+
+;============================================================================
+;
+; MY LOCAL DATA
+;
+
+MCBOVL          STRUC                   ;definition of DOS's memory control
+;                                       ;block structure
+MCB_KIND        DB      ' '
+MCB_PSP_ADDR    DW      0
+MCB_LENGTH      DW      0
+MCB_UNDEFINED   DB      11 DUP(?)
+;
+MCBOVL          ENDS
+
+  m@BLOCK       EQU     <'M'>           ;possible entries in the MCB_TYPE field
+  m@LAST        EQU     <'Z'>
+
+OLD9            DD      ?               ;old INT 09H vector
+OLD08           DD      ?
+OLD28           DD      ?
+OLD69           DD      ?
+
+InDOS           DD      ?               ;address of the InDOS flag
+CODSEG          DW      ?               ;code segment
+
+AllowPop        DB      FALSE           ;TRUE = the INT 09H server is allowed
+                                        ;       to try to run the TSR.
+
+TryPop          DB      FALSE           ;TRUE = The INT 09H server couldn't
+                                        ;       run the TSR because DOS was
+                                        ;       processing a command at the
+                                        ;       time.
+                                       ;
+InPop           DB      FALSE           ;TRUE = the popped-up code is running
+                                        ;       at the moment.
+
+OLDSS           DW      ?               ;storage for stack frame information
+OLDSP           DW      ?
+
+
+PopShifts       DB      LEFT_SHIFT+RIGHT_SHIFT  ;shift state necessary for
+                                                ;  pop-up
+
+PopKey          DB      14H             ;key # to press to pop up ('T')
+
+;============================================================================
+
+
+                PAGE
+;****************************************************************************
+; START - main program loop
+;
+;
+;     ENTRY:    from hot key
+;
+;      EXIT:    nothing
+;
+; DESTROYED:    none
+;
+;----------------------------------------------------------------------------
+PNPROC          START
+
+;------------------------------------------------------------------------------
+; set up my stack frame
+;------------------------------------------------------------------------------
+                MOV     CS:OLDSS,SS
+                MOV     CS:OLDSP,SP
+                CLI
+                MOV     SS,CS:CODSEG
+                MOV     SP,OFFSET STACKTOP
+                STI
+                PUSH    AX
+
+;------------------------------------------------------------------------------
+; MAIN LOOP
+;------------------------------------------------------------------------------
+                CALL    BEEP
+GETAKEY:
+                MOV     AH,0            ;get a key
+                INT     016H
+                UPCASE  AL
+
+                CMP     AL,'N'          ;'N' for NUKE THE TSR!
+                JNE     NOT_NUKE
+
+                CALL    UNLOAD          ;try to unload myself
+                JNC     LEAVE
+                CALL    BEEP            ;string of beeps if I can't
+                CALL    BEEP
+                CALL    BEEP
+                JMP     GETAKEY
+
+NOT_NUKE:       CMP     AL,'Q'          ;'Q' for quit TSR
+                JE      LEAVE
+                                       ;
+                CALL    BEEP            ;unrecognized key, complain
+                JMP     GETAKEY         ;... and get another
+
+LEAVE:          POP     AX              ;recover * ALL * modified registers
+
+
+                                        ;        -------
+;------------------------------------------------------------------------------
+; recover original stack frame
+;------------------------------------------------------------------------------
+                CLI
+                MOV     SS,CS:OLDSS
+                MOV     SP,CS:OLDSP
+                STI
+
+                RET
+ENDPROC
+
+
+                PAGE
+;******************************************************************************
+; BEEP - Beeps the speaker
+;
+;
+;     ENTRY:    nothing
+;
+;      EXIT:    nothing
+;
+; DESTROYED:    none
+;
+;------------------------------------------------------------------------------
+PNPROC          BEEP
+
+                PUSH    AX
+                PUSH    CX
+                MOV     AL,10110110B
+                OUT     043H,AL
+                MOV     AX,1000
+                OUT     042H,AL
+                MOV     AL,AH
+                OUT     042H,AL
+
+                IN      AL,061H
+                MOV     AH,AL
+                OR      AL,3
+                OUT     061H,AL
+                SUB     CX,CX
+                LOOP    $
+                MOV     AL,AH
+                OUT     061H,AL
+                POP     CX
+                POP     AX
+                RET
+ENDPROC
+
+
+;                PAGE
+;;****************************************************************************
+;; REGISTERTOTEXT - Converts AL into ASCII hex digits in CS:[SI]
+;;
+;;       For debugging - uncomment this routine if you need it.
+;;                                    ;
+;;     ENTRY:    AL = register to translate
+;;               SI = place to put translated digits
+;;
+;;      EXIT:    AX = hex digits
+
+
+;;
+;; DESTROYED:    AX
+;;
+;;----------------------------------------------------------------------------
+;ASSUME ds:NOTHING,es:NOTHING
+;PNPROC          REGISTERTOTEXT
+;;----------------------------------------------------------------------------
+;; split AL into two nibbles
+;;----------------------------------------------------------------------------
+;                MOV     AH,AL
+;                SHR     AH,1
+;                SHR     AH,1
+;                SHR     AH,1
+;                SHR     AH,1
+;                AND     AL,0FH
+;;----------------------------------------------------------------------------
+;; convert AL into a hex digit
+;;----------------------------------------------------------------------------
+;                ADD     AL,'0'                  ;AL = actual digit
+;                CMP     AL,'9'
+;                JBE     R_1
+;                ADD     AL,'A'-'0'-10
+;;----------------------------------------------------------------------------
+;; convert AH into a hex digit
+;;----------------------------------------------------------------------------
+;R_1:            ADD     AH,'0'                  ;AH = actual digit
+;                CMP     AH,'9'
+;                JBE     R_2
+;                ADD     AH,'A'-'0'-10
+;;----------------------------------------------------------------------------
+;; store hex number in [SI]
+;;----------------------------------------------------------------------------
+;R_2:            MOV     CS:[SI],AH
+;                MOV     CS:[SI+1],AL
+;                RET
+;ENDPROC
+;
+
+                PAGE
+;****************************************************************************
+; TRAPPER9 - Intercepts the incoming keyboard scan code
+;
+;       Looks for the hot key in the incoming scan codes.  If found, it
+; check the InDOS flag to see if DOS is currently in the middle of something.
+; If not, the TSR code (at START) is invoked.  Otherwise, a flag is set and
+; control is passed back to DOS.
+;
+;     ENTRY:    from IRQ 1, machine state is ???
+;
+;      EXIT:    continues KB interrupt chain
+;
+; DESTROYED:    ALL PRESERVED
+;
+;----------------------------------------------------------------------------
+ASSUME ds:BIOSDATA,es:NOTHING
+PFPROC          TRAPPER9
+                PUSHM   <AX,BX,DS,ES>   ;save everthing I use
+
+                MOV     AX,SEG BIOSDATA ;DS-> BIOS's data seg
+                MOV     DS,AX
+
+
+;----------------------------------------------------------------------------
+; are we in the correct shift state?
+;----------------------------------------------------------------------------
+                MOV     AL,KB_FLAG      ;get current shift states
+                AND     AL,00FH         ;clean up the byte
+                CMP     AL,CS:PopShifts ;is it the right shift?
+                JNE     T_chainon       ;no, go to next handler
+
+                IN      AL,KB_DATA      ;Poll keyboard controller
+                MOV     BH,AL           ;save keypress
+                AND     AL,07FH         ;strip off the MAKE/BREAK bit
+                CMP     AL,CS:PopKey    ;is this our key?
+                JNE     T_ChainOn       ;If it's not our code, ignore it...
+;----------------------------------------------------------------------------
+; reset the keyboard controller
+;----------------------------------------------------------------------------
+                IN      AL,KB_CTRL      ;get multi-purpose control byte
+                MOV     AH,AL           ;save original value
+                OR      AL,080H         ;set "character recieved" bit
+                OUT     KB_CTRL,AL      ;send it
+                MOV     AL,AH           ;get original value back
+                OUT     KB_CTRL,AL      ;send it
+;------------------------------------------------------------------------------
+; what do we do with this key?
+;------------------------------------------------------------------------------
+                CMP     CS:AllowPop,FALSE ;Are we allowed to pop up now?
+                JE      T_ResetLeave    ;if not, exit here...
+
+                TEST    BH,080H         ;was it the BREAK code?
+                JZ      T_WasMake       ;no, go run the pop-up
+                JMP     T_ResetLeave    ;otherwise, ignore this code
+
+T_WasMake:      MOV     CS:AllowPop,FALSE ;can't pop up again
+
+                PUSHM   <ES,BX>         ;check the InDOS flag...
+                LES     BX,CS:InDOS
+                CMP     BPTR ES:[BX],0
+                POPM    <BX,ES>
+
+                JNZ     T_InDOSnow      ;if in DOS, don't invoke TSR
+
+                MOV     AL,EOI          ;otherwise, set interrupts on...
+                OUT     INT_CTRL,AL
+                MOV     CS:InPop,TRUE   ;...set a flag...
+                STI
+                CALL    START           ;...and run the TSR.
+                CLI
+                MOV     CS:AllowPop,TRUE
+                MOV     CS:InPop,FALSE
+                JMP     T_Leave
+
+T_InDOSnow:     MOV     CS:TryPop,TRUE  ;DOS call in progress, try later...
+                                       ;
+T_ResetLeave:   MOV     AL,EOI          ;enable the KB interrupt again
+                OUT     020H,AL
+T_Leave:        POPM    <ES,DS,BX,AX>   ;throw away this key code
+                IRET
+;----------------------------------------------------------------------------
+; Continue down the KB handler chain...
+;----------------------------------------------------------------------------
+
+
+T_chainon:      POPM    <ES,DS,BX,AX>
+                JMP     DWORD PTR CS:OLD9
+ENDPROC
+
+
+                PAGE
+;******************************************************************************
+; TRAPPER08 - Intercepts the timer tick to try to pop up the TSR
+;
+;       Upon being called, this routine determines whether:
+;               a) the TSR wants to pop up, and
+;               b) there is no DOS call in progress
+;       If these are BOTH true, then the TSR is invoked from here.
+;
+;       NOTE: Technically, you are supposed to trap vector 1CH for timer
+; ticks instead of INT 08, but some BIOSes do not issue an EOI for the timer
+; until AFTER 1C is called, and you don't want to mess up the system clock...
+;
+;     ENTRY:    on timer tick
+;
+;      EXIT:    nothing
+;
+; DESTROYED:    ALL PRESERVED
+;
+;------------------------------------------------------------------------------
+PFPROC          TRAPPER08
+ASSUME ds:NOTHING,es:NOTHING
+
+                PUSHF
+                CALL    DWORD PTR CS:[OLD08]
+
+                CLI
+
+                CMP     CS:TryPop,FALSE ;Are we trying to pop up?
+                JE      C_OUT           ;if not, leave now
+
+                PUSHM   <ES,BX>         ;Is a DOS call in progress?
+                LES     BX,CS:InDOS
+                CMP     BPTR ES:[BX],0
+                POPM    <BX,ES>
+
+                JE      C_Invoke        ;if not, then fire it up...
+
+C_OUT:          IRET
+
+C_Invoke:       MOV     CS:TryPop,FALSE ;set the right flags...
+                MOV     CS:InPop,TRUE
+                STI
+                CALL    START           ;run the TSR...
+                MOV     CS:InPop,FALSE  ;set some more flags...
+                MOV     CS:AllowPop,TRUE
+                                       ;
+                IRET                    ;and leave.
+ENDPROC
+
+
+                PAGE
+;******************************************************************************
+; TRAPPER28 - Intercepts the DOS "console wait" loop
+
+
+;
+;       This routine allows the TSR to be invoked during DOS console operations
+; where the InDOS flag is set but it is actually safe to use any DOS function
+; above 0CH.
+;
+;     ENTRY:    During DOS console operations
+;
+;      EXIT:    nothing
+;
+; DESTROYED:    ALL PRESERVED
+;
+;------------------------------------------------------------------------------
+ASSUME ds:NOTHING,es:NOTHING
+PFPROC          TRAPPER28
+
+                CMP     CS:TryPop,FALSE ;does the TSR want to pop up?
+                JE      C1_OUT          ;if not, get out of here now
+                MOV     CS:TryPop,FALSE ;prevent re-entrant interrupts
+                MOV     CS:InPop,TRUE   ;set the "in TSR" flag
+                STI
+                CALL    START           ;run it!
+                CLI
+                MOV     CS:AllowPop,TRUE;finished, we can pop up again
+                MOV     CS:InPop,FALSE  ;no longer running the TSR
+C1_OUT:         JMP     DWORD PTR CS:OLD28 ;continue down the console chain
+ENDPROC
+
+
+                PAGE
+;******************************************************************************
+; TRAPPER69 - Chains to INT 69H so we can determine if the TSR's already here
+;
+;       This routine provides a method of checking to see whether a copy of
+; this TSR already exists in memory.  This entry could also be used to
+; reconfigure the resident portion of the program (i.e. to reset a clock,
+; to add a file to a print queue... etc.)
+;
+;     ENTRY:    AX = 0ABCDH
+;
+;      EXIT:    If the TSR is already resident:
+;                       AX = 0DCBAH
+;
+;               If the TSR is NOT resident:
+;                       AX = 0ABCDH
+;
+; DESTROYED:    AX if resident
+;
+;------------------------------------------------------------------------------
+ASSUME ds:NOTHING,es:NOTHING
+PFPROC          TRAPPER69
+                                         ;
+                CMP     AX,0ABCDH               ;Is it the correct function?
+                JE      CK_OURS                 ;yes, respond to it
+                JMP     DWORD PTR CS:OLD69
+CK_OURS:        MOV     AX,0DCBAH               ;set return code
+                IRET
+ENDPROC
+
+
+                PAGE
+
+
+;****************************************************************************
+; UNLOAD - Unhooks all vectors and exits
+;
+;       This routine removes the TSR from memory, if possible.  The sequence
+; of events is:
+;       a) a check is made to be sure that we are the LAST program in memory
+;       b) all vectors are unhooked
+;       c) the environment segment that DOS gave me is deallocated
+;       d) the current code segment is deallocated
+;       e) control is returned to whatever program was running before
+;
+;     ENTRY:    nothing
+;
+;      EXIT:    nothing
+;
+; DESTROYED:    this program, hopefully
+;
+;----------------------------------------------------------------------------
+ASSUME ds:CODE,es:CODE
+PNPROC          UNLOAD
+
+;------------------------------------------------------------------------------
+; see if there are active memory control blocks after mine
+;------------------------------------------------------------------------------
+                PUSH    AX
+                PUSH    ES
+                MOV     AX,CS                   ;my MCB starts 1 seg before
+                DEC     AX                      ;  my code seg
+                MOV     ES,AX
+                ADD     AX,ES:[0].MCB_LENGTH    ;find out how long it is
+                INC     AX                      ;fiddle the value
+                MOV     ES,AX
+                MOV     AL,ES:[0].MCB_KIND      ;what kind is the next MCB?
+                CMP     AL,m@LAST               ;if it's not the last...
+                POP     ES
+                POP     AX
+                JNZ     BAD_UNLOAD              ;...then leave now
+;------------------------------------------------------------------------------
+; unhook all the vectors
+;------------------------------------------------------------------------------
+                PUSH    AX
+                PUSH    DX
+                PUSH    ES
+                PUSH    DS
+                MOV     AX,0
+                MOV     DS,AX
+                @RESTORE_VECT 009H FROM OLD9    ;Restore keyboard vector
+                @RESTORE_VECT 008H FROM OLD08   ;Restore timer vector
+                @RESTORE_VECT 028H FROM OLD28   ;Restore console vector
+                @RESTORE_VECT 069H FROM OLD69   ;Restore my TSR vector
+;------------------------------------------------------------------------------
+; deallocate everything
+;------------------------------------------------------------------------------
+                MOV     ES,CS:ENVIRONMENTSEG
+                MOV     AH,049H                 ;de-allocate the environment
+                INT     021H                    ;  block
+                PUSH    CS
+                POP     ES
+                MOV     AH,049H                 ;de-allocate the code block
+                INT     021H
+
+
+                POP     DS
+                POP     ES
+                POP     DX
+                POP     AX
+                CLC
+                RET
+;------------------------------------------------------------------------------
+;can't unload: memory control blocks after mine...
+;------------------------------------------------------------------------------
+BAD_UNLOAD:     STC
+                RET
+
+ENDPROC
+
+
+                PAGE
+;****************************************************************************
+; INSTALL - Installs traps, then runs the program.
+;
+;     ENTRY:    called on entry to the program
+;
+;      EXIT:    TSR's the main program and exits to DOS
+;
+; DESTROYED:    ALL
+;
+;----------------------------------------------------------------------------
+ASSUME ds:CODE,es:CODE
+PNPROC          INSTALL
+                PUSH    CS
+                PUSH    CS
+                POP     DS
+                POP     ES
+                MOV     CS:CODSEG,CS
+;------------------------------------------------------------------------------
+; see if this program is already in memory
+;---------------------------------------------------------------

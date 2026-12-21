@@ -1,0 +1,217 @@
+JOURNAL: 7A69
+TITULO: 7A69 Issue 15 - Manual unpacking AsProtect • Neperos
+URL: https://www.neperos.com/article/ry3dzm12bf34e86f
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+|-----------------------------------------------------------------------------|
+  [ 7a69#15 ]                                                  [ 23-11-2003 ]
+ \                                                                           /
+  \-------------------------------------------------------------------------/
+   { 14 - Manual unpacking AsProtect                            }{ esn-min }
+   |-----------------------------------------------------------------------|
+call direccion_directa_a_la_api
+call direccion
+
+[codigo]
+
+direccion:
+jmp dword ptr [IAT] ;(Import Address Table)
+push ebp         <--- aqui estaria el OEP
+mov ebp, esp
+mov eax, dword ptr [direccion] (no saltara el breakpoint)
+GetCommandLineA
+GetVersion       <----- adios OEP :_/
+GetCurrentProcessId
+/tracex 401000 fin_de_la_primera_serccion
+/dump imagebase imagesize c:\archivo.exe
+a eip
+jmp eip
+jmp direccion_real_de_la_api
+jmp(largo) aki               ;E900000000 (los 4 bytes se leen al reves)
+aki:                         ;
+  start:
+
+  mov edi, RVAiat            ;RVA del principio de la IAT (Nos lo dio ImpRec)
+  mov ecx, tamano            ;Tamaño de la IAT
+
+  otromas:
+
+  mov ebx, edi
+  mov ebx, [ebx]             ;ebx deberia apuntar directamente a alguna api si
+                             ;no queremos repararlo luego xD
+
+  ; Esta dentro del rango?
+
+  cmp ebx, rang_inf          ;Si le decimos que solo inspeccione aquellos
+  jb yata                    ;punteros que se encuentren dentro de cierto rango
+  cmp ebx, rang_sup          ;evitaremos que el programa falle al encontrar
+  ja yata                    ;dwords nulas o dwords que ya son buenas
+
+  cmp byte ptr [ebx], 0e9h   ;ebx apunta al jmp loquesea
+  jnz no_es_un_jmp
+  mov eax, [ebx+1]           ;En eax se guardan los 4 bytes que indican la
+                             ;direccion de destino
+  add eax, ebx               ;Se le suma la direccion actual
+  add eax, 5h                ;Tambien los 5 bytes que ocupa la instruccion
+  mov [edi], eax             ;Guardamos en la IAT el puntero directo a la api
+  jmp yata
+
+  yata:
+  add edi, 4h                ;Apuntemos a la siguiente dword
+  sub ecx, 4h                ;Ahora la IAT a rastrear ocupa 4 bytes menos
+  jnz otromas
+
+  int 3                      ;Para que salte sice al terminar con I3Here on
+  aqui: jmp aqui
+push direccion_real_de_la_api
+ret
+push aki                     ;(si offset aki valiese 12345678)
+ret                          ;las instrucciones en hex serian 68 78 56 34 12 C3
+aki:
+  cmp byte ptr [ebx], 68h    ;mira si es un push
+  jnz no_push
+  cmp byte ptr [ebx+05h],0C3h ;tambien mira si luego del push vendra un ret
+  jnz no_push
+  mov eax, [ebx+1]           ;si es asi, mete en eax la direccion de destino
+  mov [edi], eax             ;la guardamos en la IAT
+  jmp yata
+  .386
+
+  .model flat, stdcall
+
+  option casemap: none
+
+  tamano    equ 710h       ;<------------ tamaño de la IAT
+  RVAiat    equ 51F178h    ;<------------ donde empieza la IAT (con imagebase)
+  rang_inf  equ 1200000h   ;<------------ el rango de los jmps y pushes...
+  rang_sup  equ 1300000h   ;<----¥
+                           ;(estos datos pertenecen al programa NewsPic)
+
+  .data
+
+  .code
+  start:
+
+  mov edi, RVAiat
+  mov ecx, tamano
+
+  otromas:
+
+  mov ebx, edi
+  mov ebx, [ebx]
+
+  ; Esta dentro del rango?
+
+  cmp ebx, rang_inf
+  jb yata
+  cmp ebx, rang_sup
+  ja yata
+
+  ; Antiemuling..
+
+  xor esi, esi               ;Reseteamos contador
+  dec esi
+  emulao:
+  inc esi                    ;Como lo que hemos mirado no era ni un jmp ni un
+                             ;push incrementamos el contador
+  cmp esi, 50h               ;Si ya hemos rastreado 50 bytes mejor pasemos a
+                             ;otra api :P
+  jz  yata
+
+  ; Es un push?
+
+    cmp byte ptr [ebx+esi], 68h
+    jnz no_push
+    cmp byte ptr [ebx+esi+05h],0C3h
+    jnz no_push
+
+    mov eax, [ebx+esi+1]
+    sub eax, esi
+    mov [edi], eax
+
+  jmp yata
+
+  no_push:
+
+  ; Es un salto relativo?
+
+    cmp byte ptr [ebx+esi], 0e9h
+    jnz emulao
+    mov eax, [ebx+esi+1]
+    add eax, ebx
+    add eax, 5h
+    mov [edi], eax
+
+  jmp yata
+
+  no_salto:
+
+  yata:
+  add edi, 4h
+  sub ecx, 4h
+  jnz otromas
+
+  int 3
+  aqui: jmp aqui
+
+  end start
+ml /c /coff reparaIAT.asm
+Link /SUBSYSTEM:WINDOWS reparaIAT.obj
+r eip 400400
+0167:0122C90C  PUSH      EBP
+0167:0122C90D  MOV       EBP,ESP
+0167:0122C90F  MOV       EAX,[EBP+08]
+0167:0122C912  TEST      EAX,EAX
+0167:0122C914  JNZ       0122C91D
+0167:0122C916  MOV       EAX,[01233560]
+0167:0122C91B  JMP       0122C923
+0167:0122C91D  PUSH      EAX
+0167:0122C91E  CALL      KERNEL32!GetModuleHandleA
+0167:0122C923  POP       EBP
+0167:0122C924  RET       0004
+0167:0122C548  PUSH      EBP
+0167:0122C549  MOV       EBP,ESP
+0167:0122C54B  MOV       EDX,[EBP+0C]
+0167:0122C54E  MOV       EAX,[EBP+08]
+0167:0122C551  CMP       EAX,[012320BC]
+0167:0122C557  JNZ       0122C562
+0167:0122C559  MOV       EAX,[EDX*4+01232218]
+0167:0122C560  JMP       0122C569
+0167:0122C562  PUSH      EDX
+0167:0122C563  PUSH      EAX
+0167:0122C564  CALL      KERNEL32!GetProcAddress
+0167:0122C569  POP       EBP
+0167:0122C56A  RET       0008
+KERNEL32!FreeResource
+015F:BFF92E24  XOR       EAX,EAX
+015F:BFF92E26  RET       0004
+KERNEL32!LockResource
+015F:BFF92E29  MOV       EAX,[ESP+04]
+015F:BFF92E2D  RET       0004
+;FreeResource
+0167:0122C974  PUSH      EBP
+0167:0122C975  MOV       EBP,ESP
+0167:0122C977  POP       EBP
+0167:0122C978  RET       0004
+
+;LockResource
+0167:0122C968  PUSH      EBP
+0167:0122C969  MOV       EBP,ESP
+0167:0122C96B  MOV       EAX,[EBP+08]
+0167:0122C96E  POP       EBP
+0167:0122C96F  RET       0004
+Mov eax, dword ptr [direccion]
+call GetVersion
+mov dword ptr [direccion], eax
+call GetCurrentProcessId
+mov dword ptr [otra_direccion], eax
+call otra_api
+mov dword ptr [otra_direccion], eax
+...
+lea esi, [memoria_de_nuestro_prog]
+lea edi, [memoria_del_packer]
+xor ecx, ecx
+dec ecx
+repz cmpsb

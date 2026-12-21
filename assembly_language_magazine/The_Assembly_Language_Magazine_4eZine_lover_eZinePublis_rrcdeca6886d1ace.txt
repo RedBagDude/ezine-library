@@ -1,0 +1,1434 @@
+JOURNAL: assembly_language_magazine
+TITULO: The Assembly Language Magazine 4 • Neperos
+URL: https://www.neperos.com/article/rrcdeca6886d1ace
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+org            100h
+                              jmp main
+               defstack       db   32 dup('stack   ')
+               stacktop       label     byte
+
+               ;other data
+
+               main:
+                              cli
+                              mov       sp,offset stacktop
+                              sti
+~
+     ~
+               progend        label     byte
+
+          Then following your stack adjustment above:
+
+                              mov       bx,offset progend
+                              mov       cl,4
+                              shr       bx,cl
+                              inc       bx
+     ~
+     ~
+                              mov       ah,4ah
+                              int       21h
+     ~
+~
+; -----------------------------------------------------------------------
+;           INTTEST.ASM                       November, 1989 Rick Engle
+;
+;           Finds the address of the INT 21h function dispatcher to
+;          allow the user to make INT 21h calls to the original
+;          interrupt regardless of who or what has INT 21h hooked.
+;
+; -----------------------------------------------------------------------
+;
+print           macro   print_parm
+                push    ax
+                push    dx
+                mov     ah,9
+                mov     dx,offset print_parm
+                int     21h
+                pop     dx
+                pop     ax
+                endm
+
+; -----------------------------------------------------------------------
+; - Start of program                                                    -
+; -----------------------------------------------------------------------
+
+
+cseg            segment para public 'code'
+                assume  cs:cseg,ds:cseg
+
+                org     100h
+
+int_test        proc    far
+
+                print   reboot_first
+
+                print   int_address
+                mov     cl,21h
+                mov     ah,35h          ; get interupt vector
+                mov     al,cl           ; for interupt in cl
+                int     21h             ; do it
+
+                mov     ax,es                   ; lets display the es
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   colon
+
+                mov     ax,bx                   ; lets display the bx
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   crlf
+
+                print   display_header2
+
+                mov     ah,byte ptr cs:[05h]    ; Get info from the PSP
+                mov     al,byte ptr cs:[06h]    ;
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   dash
+
+                mov     ah,byte ptr cs:[07h]    ;
+                mov     al,byte ptr cs:[08h]    ;
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   dash
+                mov     ah,byte ptr cs:[09h]    ;
+                mov     al,byte ptr cs:[0ah]    ;
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   crlf
+
+                print   display_header
+
+                mov     ah,byte ptr cs:[50h]    ; Addess if INT 21 op code
+                mov     al,byte ptr cs:[51h]    ; in the PSP
+
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   dash
+
+                mov     ah,byte ptr cs:[52h]    ;
+                mov     al,byte ptr cs:[53h]    ;
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   dash
+                mov     ah,byte ptr cs:[54h]    ;
+                mov     al,byte ptr cs:[55h]    ;
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   crlf
+
+                print   far_address
+                mov     ax,word ptr cs:[08h]    ;
+                mov     segm,ax
+                push    cs                      ; set es = cs
+                pop     es                      ;
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   colon
+
+                mov     ax,word ptr cs:[06h]    ;
+                mov     off,ax
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   crlf
+
+                mov     ax,segm
+                mov     es,ax
+                mov     di,off
+                inc     di
+
+                print   function_jmp
+                mov     ax,word ptr es:[di+2]   ;
+                mov     segm2,ax
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   colon
+
+                mov     ax,segm
+                mov     es,ax
+                mov     di,off
+
+                inc     di
+                mov     ax,word ptr es:[di]     ;
+                mov     off,ax                  ; save found offset of int 21h
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   crlf
+
+;-----------------------------------------------------------------
+;si = string di = string size es:bx = pointer to buffer to search
+;ax = number of bytes in buffer to search. Zero flag set if found
+;-----------------------------------------------------------------
+
+                mov     ax,segm2
+                mov     es,ax                   ;segment
+                mov     bx,off                  ;offset
+                sub     bx,0100h                ;backup a bit to catch DOS
+                mov     si,offset dos_sig       ;start at modified byte
+                mov     di,dos_sig_len          ;enough of a match
+                mov     ax,0300h                ;# of bytes to search
+                call    search                  ;use our search
+                jnz     sig_not_found           ;didn't find int 21h signature
+                mov     START_SEGMENT,es        ;set page
+                mov     START_OFFSET,ax         ;address of found string
+
+                print   good_address
+                mov     ax,START_SEGMENT        ;
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   colon
+
+                mov     ax,START_OFFSET         ;
+                mov     off,ax                  ; save found offset of int 21h
+                push    cs                      ; set es = cs so that
+                pop     es                      ; the stosb works
+                mov     di,offset out_byte
+                call    conv_word
+                print   out_byte
+                print   crlf
+
+                push    cs                      ; set es = cs
+                pop     es
+                mov     bx,START_OFFSET
+                mov     ax,START_SEGMENT
+                mov     word ptr [OLDINT21],  bx
+                mov     word ptr [OLDINT21+2],ax
+
+                mov     dx,offset test_message
+                mov     ah,9
+                call    dos_function
+                jmp     terminate
+sig_not_found:
+
+                print   no_int21_found
+terminate:      mov     ax,4c00h        ; terminate process
+                int     21h             ; and return to DOS
+
+out_byte        db      'XXXX'
+                db      '$'
+colon           db      ':$'
+dash            db      '-$'
+crlf            db      10,13,'$'
+reboot_first    db      13,10,'INTTEST 1.0',13,10
+                db      'Reboot before running this, or',13,10
+                db      'make sure INT 21h is not hooked',13,10,13,10,'$'
+display_header  db      'HEX data at PSP address 50h is : $'
+display_header2 db      'HEX data at PSP address 05h is : $'
+int_address     db      'Original INT 21h address is    : $'
+function_jmp    db      'Jump address at DOS dispatcher : $'
+far_address     db      'Far address of DOS dispatcher  : $'
+good_address    db      'Good INT 21h address found at  : $'
+test_message    db      13,10,10,'This message is being printed using the INT '
+                db      '21h Interrupt',13,10
+                db      'Found by Brute Force!!!!',13,10,10,'$'
+no_int21_found  db      13,10,'Int 21h address not found!$'
+segm            dw      0
+segm2           dw      0
+off             dw      0
+START_OFFSET    dw      0                       ;top addr shown on screen
+START_SEGMENT   dw      0
+;dos_sig         db      08Ah, 0E1h, 0EBh        ;  mov  ah,cl
+;                                                ;  jmp  short  label
+dos_sig         db      080h, 0FCh, 0F8h        ;  cmp  ah,0F8h
+dos_sig_len     equ $ - dos_sig
+OLDINT21        dd      ?                    ; Old DOS function interrupt vector
+
+int_test          endp
+
+; -----------------------------------------------------------------------
+; -                                                                     -
+; - Subroutine to convert a word or byte to hex ASCII                   -
+; -                                                                     -
+; -   call with AX = binary value                                       -
+; -             DI = address to store string                            -
+; -                                                                     -
+; -----------------------------------------------------------------------
+
+conv_word       proc    near
+
+                push    ax
+                mov     al,ah
+                call    conv_byte       ; convert upper byte
+                pop     ax
+                call    conv_byte       ; convert lower byte
+                ret                     ; and return
+conv_word       endp
+
+conv_byte       proc    near
+
+                push    cx              ; save cx
+
+                sub     ah,ah           ; clear upper byte
+                mov     cl,16
+                div     cl              ; divide binary data by 16
+                call    conv_ascii      ; the quotient becomes the
+                stosb                   ; ASCII character
+                mov     al,ah
+                call    conv_ascii      ; the remainder becomes the
+                stosb                   ; second ASCII character
+                pop     cx              ; restore cx
+                ret
+conv_byte       endp
+
+conv_ascii      proc    near            ; convert value 0-0Fh in al
+                add     al,'0'          ; into a "hex ascii" character
+                cmp     al,'9'
+                jle     conv_ascii_2    ; jump if in range 0-9
+                add     al,'A'-'9'-1    ; offset it to range A-F
+conv_ascii_2:   ret                     ; return ASCII character in al
+conv_ascii      endp
+
+;-----------------------------------------------------------------------
+; This routine does a dos function by calling the old interrupt vector
+;-----------------------------------------------------------------------
+                assume  ds:nothing, es:nothing
+dos_function    proc
+
+;               mov     cl,ah           ;move our function # into cl
+                pushf                   ;These instructions simulate
+                                        ;an interrupt
+                cli                     ;turn off interrupts
+                call    CS:OLDINT21     ;Do the DOS function
+                sti                     ;enable interrupts
+
+                push    cs
+                pop     ds
+                push    cs
+                pop     es
+                ret
+
+dos_function    endp
+
+;-----------------------------------------------------------------
+;si = string di = string size es:bx = pointer to buffer to search
+;ax = number of bytes in buffer to search. Zero flag set if found
+;-----------------------------------------------------------------
+SEARCH          PROC    NEAR            ;si points at string
+                PUSH    BX
+                PUSH    DI
+                PUSH    SI
+                XCHG    BX,DI           ;string size, ptr to data area
+                MOV     CX,AX           ;# chars in segment to search
+BYTE_ADD:
+                LODSB                   ;char for first part of search
+NEXT_SRCH:
+                REPNZ   SCASB           ;is first char in string in buffer
+                JNZ     NOT_FOUND       ;if not, no match
+                PUSH    DI              ;save against cmpsb
+
+                PUSH    SI
+                PUSH    CX
+                LEA     CX,[BX-1]       ;# chars in string - 1
+                JCXZ    ONE_CHAR        ;if one char search, we have found it
+                REP     CMPSB           ;otherwise compare rest of string
+ONE_CHAR:
+                POP     CX              ;restore for next cmpsb
+                POP     SI
+                POP     DI
+                JNZ     NEXT_SRCH       ;if zr = 0 then string not found
+NOT_FOUND:
+                 LEA    AX,[DI-1]       ;ptr to last first character found
+                 POP    SI
+                 POP    DI
+                 POP    BX
+                 RET                    ;that's all
+SEARCH ENDP
+
+cseg            ends
+                end     int_test
+
+~
+~
+                PAGE    60,132
+                TITLE   Q43.ASM - editor prelude & display manager
+;
+;
+COMMENT~***********************************************************************
+*   ---===> All code in this file is copyright 1989 by David O'Riva <===---   *
+*******************************************************************************
+*                                                                             *
+* The above line is there only to prevent people (or COMPANIIES) from         *
+* claiming original authorship of this code and suing me for using it.        *
+* You're welcome to use it anyhow you care to.                                *
+*                                                                             *
+*
+* Environment Variable Finder & Processor -                                   *
+*                                                                             *
+*       The "get_environment_variable" routine is complete in itself, and can *
+* be extracted and used in anything else that needs one.  Just copy the entire
+* routine, from the header to the endp (don't forget the RADIX and DW).
+* Theroutine currently uses 315 (decimal) bytes.
+*
+*
+*       This program's purposeis to invoke an editor (or any program, really,
+* with a specific machine state depending on environment variables. (Yeah!!!)
+* Currently it is set up to change my screen to one of various modes, with
+* the variable ED_SCRMODE being set to:
+*               100/75  = 100 columns by 75 lines
+*               132/44  = 132 by 44
+*               80/44   = 80 by 44
+*       ...and then to EXEC my editor (qedit) with that mode set.  You could
+* set the screen back to the standard 80x25 after the EXEC returns.
+*
+*       Note: The 80/44 set code should work on most (ar all?) EGAs.  The
+* other two high-res text modes use built-in extended BIOS modes in my
+* Everex EV-657 EGA card (the 800x600 version) w/multisync monitor.  If you've
+* got one of those, you're in luck - no mods needed.  It will also work on the
+* EV-673 EVGA card w/appropriate monitor.
+*
+*
+*       Note to BEGINNERS: This is not an example of "good" asm code.  This
+* file is an example of what happens when you're up at 1:00am with too much
+* coffee and a utility that needs to be fixed.
+*
+*
+*
+*       This is a COM program, not an EXE.  Remember to use EXE2BIN.
+*
+*
+*
+******************************************************************************~
+; ; TRUE            EQU     0FFH FALSE           EQU     0 ;
+;******************************************************************************
+; CODE         SEGMENT PARA PUBLIC 'CODE' ASSUME
+                CS:CODE,DS:CODE,ES:CODE,SS:CODE ; MAIN            PROC    NEAR
+
+
+                ORG     100H
+entry:
+;------------------------------------------------------------------------------
+; set the screen to the correct mode
+;------------------------------------------------------------------------------
+
+                call    set_screen_mode
+
+;------------------------------------------------------------------------------
+; check for pathname change in environment
+;------------------------------------------------------------------------------
+
+                call    set_exec_name
+
+;------------------------------------------------------------------------------
+; setup memory and run the program
+;------------------------------------------------------------------------------
+                MOV     BX,OFFSET ENDRESIDENT   ;deallocate unnecessary memory
+                MOV     CL,4
+                SHR     BX,CL
+                INC     BX
+                MOV     AH,04AH
+                INT     021H
+
+                MOV     AX,CS                   ;exec the program
+                MOV     INSERT_CS1,AX
+                MOV     INSERT_CS2,AX
+                MOV     INSERT_CS3,AX
+                MOV     AX,04B00H
+                MOV     BX,OFFSET EXECPARMS
+                MOV     DX,OFFSET PROGNAME
+                INT     021H
+;------------------------------------------------------------------------------
+; clean up and leave
+;------------------------------------------------------------------------------
+                MOV     AH,04DH                 ;get return code from program
+                INT     021H
+
+                MOV     AH,04CH                 ;leave
+                INT     021H
+;
+;******************************************************************************
+;
+; data
+;
+PROGNAME        DB      'F:\UTILITY\MISC\Q.EXE',0
+                db      100 dup(' ')
+
+
+EXECPARMS       DW      0               ;use current environment
+                DW      080H            ;use current command tail
+INSERT_CS1      DW      ?
+                DW      05CH            ;use current FCB's
+INSERT_CS2      DW      ?
+                DW      06CH
+INSERT_CS3      DW      ?
+
+
+ENDRESIDENT:
+
+;******************************************************************************
+; more data - used only for setup & checks
+;
+valid_modes     db      '80/44 '
+                db      '132/44'
+                db      '100/75'
+screen_mode     db      '      '
+
+mode_jump       dw      goto_43
+                dw      goto_132
+                dw      goto_100
+
+
+ev_mode         db      'ED_SCRMODE',0
+ev_pathname     db      'ED_PATH',0
+
+
+                PAGE
+;******************************************************************************
+; set_screen_mode -
+;
+;
+;     ENTRY:
+;
+;      EXIT:
+;
+; DESTROYED:
+;
+;------------------------------------------------------------------------------
+set_screen_mode:
+                MOV     AH,012H                 ;check for presence of EGA/VGA
+                MOV     BL,010H
+                INT     010H
+                CMP     BL,010H                 ;BL changed? (should have # of
+                                                ;  bytes of EGA memory)
+                JE      ssm_no_ega              ;This is no EGA!
+;------------------------------------------------------------------------------
+; check environment for correct mode set -
+;       don't set mode if none specified
+;------------------------------------------------------------------------------
+                mov     si,offset ev_mode
+                mov     di,offset screen_mode
+                mov     cx,6                    ;accept 6 chars
+                mov     ax,4                    ;get fixed-length string
+                call    get_environment_variable
+
+                and     ax,0feh
+                jne     ssm_no_env_mode
+;------------------------------------------------------------------------------
+; look up the variable's value in my mode table
+;------------------------------------------------------------------------------
+                mov     bx,0
+                mov     di,offset valid_modes
+
+ssm_check_mode: mov     dx,di
+                mov     si,offset screen_mode
+                mov     cx,6
+                repe    cmpsb
+                je      ssm_found_mode
+                mov     di,dx
+                add     di,6
+                inc     bx
+                cmp     bx,3
+                jne     ssm_check_mode
+                jmp     ssm_bad_mode
+;------------------------------------------------------------------------------
+; set the correct screen mode
+;------------------------------------------------------------------------------
+ssm_found_mode: shl     bx,1
+                jmp     mode_jump[bx]
+
+goto_100:       mov     ax,0070h
+                mov     bx,8
+                int     010h
+                jmp     ssm_leave
+
+goto_132:       mov     ax,0070h
+                mov     bx,0bh
+                int     010h
+                jmp     ssm_leave
+
+
+goto_43:        MOV     AX,3
+                INT     010H
+                MOV     AX,01112H               ;set to 8x8 chars (43/50 lines)
+                MOV     BL,0
+                INT     010H
+ssm_no_env_mode:
+ssm_bad_mode:
+ssm_no_ega:
+ssm_leave:
+                ret
+
+
+                PAGE
+;******************************************************************************
+; set_exec_name -
+;
+;
+;     ENTRY:
+;
+;      EXIT:
+;
+; DESTROYED:
+;
+;------------------------------------------------------------------------------
+set_exec_name:
+;
+;       If you want, write a chunk here that will read an alternate pathname
+; for the editor to be executed from a different variable (like ED_PATH)
+; I was going to do it, but ran out of time and need. (My editor never wanders
+; around!)
+;
+                ret
+
+
+                PAGE
+;******************************************************************************
+; Get_environment_variable -
+;
+;
+;
+;
+;     ENTRY:    ds:[si] -> ASCIIZ environment variable name
+;               ds:[di] -> (up to) 129 byte buffer for string
+;               es = segment of program's PSP
+;               cx = maximum # of characters to accept
+;               al = variable return format
+;                 0 - return string in ASCIIZ format
+;                       xxxxx 0 ........
+;
+;                 1 - return string in DOS string ('$' terminated) format
+;                       xxxxxxxx $ ........
+;
+;                 2 - return string in DOS input buffer format
+;                       maxchrs,numchrs,xxxxxxxx CR ............
+;
+;                 3 - return string in command tail format
+;                       numchrs,xxxxxxxxxxx CR ..........
+;
+;                 4 - return string in fixed-length (CX chars) format
+;                       xxxxxx
+;
+;      EXIT:    al = return codes:
+;                   bit 0 - if set, string was longer than max, truncated
+;                       1 - if set, string did not exist
+;                       2 - if set, invalid return format requested
+;
+; DESTROYED:    ah is undefined
+;
+;------------------------------------------------------------------------------
+.RADIX 010h
+gev_flags       dw      ?
+
+Get_environment_variable:
+
+                push    bx
+                push    cx
+                push    dx
+                push    si
+
+                push    di
+                push    es
+
+                mov     cs:gev_flags,ax
+                mov     es,es:[02c]             ;es -> program's environment
+;------------------------------------------------------------------------------
+; make sure the environment has at least one variable in it
+;------------------------------------------------------------------------------
+                mov     ax,es:[0]
+                cmp     ax,0
+                jne     gev_exists
+                mov     ax,2
+                jmp     gev_leave
+;------------------------------------------------------------------------------
+; find length of search string
+;------------------------------------------------------------------------------
+gev_exists:     push    cx
+                push    di
+                mov     di,si
+                mov     cx,0ffff
+gev_sourcelen:
+                inc     cx
+                mov     al,[di]
+                inc     di
+                cmp     al,0
+                jne     gev_sourcelen
+
+                cmp     cx,0
+                jne     gev_startfind
+
+                pop     di
+                pop     cx
+                mov     ax,2
+                jmp     gev_leave
+;------------------------------------------------------------------------------
+; find string
+;------------------------------------------------------------------------------
+gev_startfind:  mov     bx,cx
+                mov     dx,si
+                mov     di,0
+gev_checknext:
+                mov     cx,bx
+                mov     si,dx
+                repe    cmpsb
+                je      gev_found?
+
+gev_tonextvar:  mov     cx,0ffff
+                mov     al,0
+                repne   scasb
+
+                cmp     es:[di],al
+                jne     gev_checknext
+
+                mov     ax,2
+                pop     di
+                pop     cx
+                jmp     gev_leave
+
+gev_found?:     cmp     byte ptr es:[di],'='
+                jne     gev_tonextvar
+;------------------------------------------------------------------------------
+; found the string in the environment
+;------------------------------------------------------------------------------
+gev_found:      inc     di
+                mov     si,di
+                pop     di
+                pop     cx
+                cmp     cs:gev_flags,1
+                ja      gev_ibufform
+;------------------------------------------------------------------------------
+; move normal string with 0 or $ terminator
+;------------------------------------------------------------------------------
+gev_nextchar0:  mov     al,es:[si]
+                cmp     al,0
+                je      gev_setterm0
+                mov     ds:[di],al
+                inc     si
+                inc     di
+                dec     cx
+                jne     gev_nextchar0
+                mov     al,es:[si]
+                cmp     al,0
+                je      gev_setterm0
+                mov     al,1
+
+gev_setterm0:   cmp     cs:gev_flags,0
+                jne     gev_setterm1
+                mov     byte ptr ds:[di],0              ;ASCIIZ string
+                jmp     gev_leave
+
+gev_setterm1:   mov     byte ptr ds:[di],'$'            ;DOS string
+                jmp     gev_leave
+;------------------------------------------------------------------------------
+; move string into DOS input buffer format (int 21 function 0A)
+;------------------------------------------------------------------------------
+gev_ibufform:   cmp     cs:gev_flags,2
+                jne     gev_ctailform
+
+                mov     ds:[di],cl                      ;set max length
+                inc     di
+                mov     bx,di
+                inc     di
+                mov     dx,0
+
+gev_nextchar2:  mov     al,es:[si]
+                cmp     al,0
+                je      gev_setterm2
+                mov     ds:[di],al
+                inc     si
+                inc     di
+                inc     dx
+                dec     cx
+                jne     gev_nextchar2
+                mov     al,es:[si]
+                cmp     al,0
+
+                je      gev_setterm2
+                mov     al,1
+
+gev_setterm2:   mov     byte ptr ds:[di],0d             ;add carriage return
+                mov     ds:[bx],dl                      ;set actual # of chars
+                jmp     gev_leave
+;------------------------------------------------------------------------------
+; move string into command tail format
+;------------------------------------------------------------------------------
+gev_ctailform:  cmp     cs:gev_flags,3
+                jne     gev_fixedform
+
+                mov     bx,di
+                inc     di
+                mov     dx,0
+
+gev_nextchar3:  mov     al,es:[si]
+                cmp     al,0
+                je      gev_setterm3
+                mov     ds:[di],al
+                inc     si
+                inc     di
+                inc     dx
+                dec     cx
+                jne     gev_nextchar3
+                mov     al,es:[si]
+                cmp     al,0
+                je      gev_setterm3
+                mov     al,1
+
+gev_setterm3:   mov     byte ptr ds:[di],0d             ;set carriage return
+                mov     ds:[bx],dl                      ;set # of bytes
+                jmp     gev_leave
+;------------------------------------------------------------------------------
+; move string into fixed-length area (pad it out with spaces)
+;------------------------------------------------------------------------------
+gev_fixedform:  cmp     cs:gev_flags,4
+                jne     gev_badform
+
+gev_nextchar4:  mov     al,es:[si]
+                cmp     al,0
+                je      gev_padout4
+                mov     ds:[di],al
+                inc     si
+                inc     di
+                dec     cx
+                jne     gev_nextchar4
+                mov     al,es:[si]
+                cmp     al,0
+                je      gev_setterm4
+                mov     al,1
+                jmp     gev_setterm4
+
+gev_padout4:    mov     byte ptr ds:[di],' '
+                inc     di
+                dec     cx
+                jne     gev_padout4
+
+                mov     al,0
+gev_setterm4:   jmp     gev_leave
+
+
+gev_badform:    mov     ax,4
+
+gev_leave:      pop     es
+                pop     di
+                pop     si
+                pop     dx
+                pop     cx
+                pop     bx
+                ret
+.RADIX 00ah
+
+
+MAIN            ENDP
+;
+;******************************************************************************
+;
+CODE            ENDS
+;
+;******************************************************************************
+;
+          END  ENTRY
+
+~
+             8086/8088       8087
+             80286           80287
+             80386           80387
+~
+        page    ,132
+        TITLE   GPFILT
+        subttl  General Purpose Filter Template
+;
+; GPFILT.ASM
+; This file contains a template for a general-purpose assembly language
+; filter program.
+;
+; Fill in the blanks for what you wish to do.  The program is set up to
+; accept a command line in the form:
+;       COMMAND [{-|/}options] [infile [outfile]]
+;
+; If infile is not specified, stdin is used.
+; If outfile is not specified, stdout is used.
+;
+; To compile and link:
+;    MASM GPFILT ;
+;    LINK GPFILT ;
+;    EXE2BIN GPFILT GPFILT.COM
+;
+; Standard routines supplied in the general shell are:
+;
+; get_arg - returns the address of the next command line argument in
+;           DX.  Since this is a .COM file, the routine assumes DS will
+;           be the same as the command line segment.
+;           The routine will return with Carry set when it reaches the end
+;           of the command line.
+;
+; err_msg - displays an ASCIIZ string on the STDERR device.  Call with the
+;           address of the string in ES:DX.
+;
+; do_usage- displays the usage message on the STDERR device and exits
+;           with an error condition (errorlevel 1).  This routine will
+;           never return.
+;
+; getch   - returns the next character from the input stream in AL.
+;           It will return with carry set if an error occurs during read.
+;           It will return with the ZF set at end of file.
+;
+; putch   - writes a character from AL to the output stream.  Returns with
+;           carry set if a write error occurs.
+;
+cseg    segment
+        assume cs:cseg, ds:cseg, es:cseg, ss:cseg
+
+        org     0100h                   ;for .COM files
+
+start:  jmp     main                    ;jump around data area
+
+;
+; Equates and global data area.
+;
+; The following equates and data areas are required by the general filter
+; routines.  User data area follows.
+;
+
+
+STDIN   equ     0
+STDOUT  equ     1
+STDERR  equ     2
+STDPRN  equ     3
+cr      equ     0dh
+lf      equ     0ah
+space   equ     32
+tab     equ     9
+
+infile  dw      STDIN                   ;default input file is stdin
+outfile dw      STDOUT                  ;default output file is stdout
+errfile dw      STDERR                  ;default error file is stderr
+prnfile dw      STDPRN                  ;default print file is stdprn
+cmd_ptr dw      0081h                   ;address of first byte of command tail
+PSP_ENV equ     002ch                   ;The segment address of the environment
+                                        ;block is stored here.
+
+infile_err      db      cr, lf, 'Error opening input file', 0
+outfile_err     db      cr, lf, 'Error opening output file', 0
+aborted         db      07, cr, lf, 'Program aborted', 0
+usage           db      cr, lf, 'Usage: ', 0
+crlf            db      cr, lf, 0
+
+;************************************************************************
+;*                                                                      *
+;* Buffer sizes for input and output files.  The buffers need not be    *
+;* the same size.  For example, a program that removes tabs from a text *
+;* file will output more characters than it reads.  Therefore, the      *
+;* output buffer should be slightly larger than the input buffer.  In   *
+;* general, the larger the buffer, the faster the program will run.     *
+;*                                                                      *
+;* The only restriction here is that the combined size of the buffers   *
+;* plus the program code and data size cannot exceed 64K.               *
+;*                                                                      *
+;* The easiest way to determine maximum available buffer memory is to   *
+;* assemble the program with minimum buffer sizes and examine the value *
+;* of the endcode variable at the end of the program.  Subtracting this *
+;* value from 65,536 will give you the total buffer memory available.   *
+;*                                                                      *
+;************************************************************************
+;
+INNBUF_SIZE     equ     31              ;size of input buffer (in K)
+OUTBUF_SIZE     equ     31              ;size of output buffer (in K)
+
+;
+;************************************************************************
+;*                                                                      *
+;* Data definitions for input and output buffers.  DO NOT modify these  *
+;* definitions unless you know exactly what it is you're doing!       *
+;*                                                                      *
+;************************************************************************
+;
+; Input buffer
+ibfsz   equ     1024*INNBUF_SIZE        ;input buffer size in bytes
+inbuf   equ     endcode                 ;input buffer
+ibfend  equ     inbuf + ibfsz           ;end of input buffer
+;
+; ibfptr is initialized to point past end of input buffer so that the first
+; call to getch will result in a read from the file.
+;
+ibfptr  dw      inbuf+ibfsz
+
+; output buffer
+obfsz   equ     1024*OUTBUF_SIZE        ;output buffer size in bytes
+outbuf  equ     ibfend                  ;output buffer
+obfend  equ     outbuf + obfsz          ;end of output buffer
+obfptr  dw      outbuf                  ;start at beginning of buffer
+
+;************************************************************************
+;*                                                                      *
+;*                            USER DATA AREA                            *
+;*                                                                      *
+;*      Insert any data declarations specific to your program here.     *
+;*                                                                      *
+;* NOTE:  The prog_name, use_msg, and use_msg1 variables MUST be        *
+;*        defined.                                                      *
+;*                                                                      *
+;************************************************************************
+;
+; This is the program name.  Under DOS 3.x, this is not used because we
+; can get the program name from the environment.  Prior to 3.0, this
+; information is not supplied by the OS.
+;
+prog_name       db      'GPFILT', 0
+;
+; This is the usage message.  The first two lines are required.
+; The first line is the programs title line.
+;   Make sure to include the 0 at the end of the first line!!
+; The second line shows the syntax of the program.
+; Following lines (which are optional), are discussion of options, features,
+; etc...
+; The message MUST be terminated by a 0.
+;
+use_msg db      ' - General Purpose FILTer program.', cr, lf, 0
+use_msg1        label byte
+        db      '[{-|/}options] [infile [outfile]]', cr, lf
+        db      cr, lf
+        db      'If infile is not specified, STDIN is used', cr, lf
+        db      'If outfile is not specified, STDOUT is used', cr, lf
+        db      0
+;
+;************************************************************************
+;*                                                                      *
+;* The main routine parses the command line arguments, opens files, and *
+;* does other initialization tasks before calling the filter procedure  *
+;* to do the actual work.                                               *
+;* For a large number of filter programs, this routine will not need to *
+;* be modified.  Options are parsed in the get_options proc., and the   *
+;* filter proc. does all of the 'filter' work.                          *
+;*                                                                      *
+;************************************************************************
+;
+main:   cld
+        call    get_options             ;process options
+
+        jc      gofilter                ;carry indicates end of arg list
+        mov     ah,3dh                  ;open file
+        mov     al,0                    ;read access
+        int     21h                     ;open the file
+        mov     word ptr ds:[infile], ax ;save file handle
+        jnc     main1                   ;carry clear indicates success
+        mov     dx,offset infile_err
+        jmp     short err_exit
+main1:  call    get_arg                 ;get cmd line arg in DX
+        jc      gofilter                ;carry indicates end of arg list
+        mov     ah,3ch                  ;create file
+        mov     cx,0                    ;normal file
+        int     21h                     ;open the file
+        mov     word ptr ds:[outfile],ax ;save file handle
+        jnc     gofilter                ;carry clear indicates success
+        mov     dx,offset outfile_err
+        jmp     short err_exit
+gofilter:
+        call    filter                  ;do the work
+        jc      err_exit                ;exit immediately on error
+        mov     ah,3eh
+        mov     bx,word ptr [infile]
+        int     21h                     ;close input file
+        mov     ah,3eh
+        mov     bx,word ptr [outfile]
+        int     21h                     ;close output file
+        mov     ax,4c00h
+        int     21h                     ;exit with no error
+err_exit:
+        call    err_msg                 ;output error message
+        mov     dx,offset aborted
+        call    err_msg
+        mov     ax,4c01h
+        int     21h                     ;and exit with error
+;
+;************************************************************************
+;*                                                                      *
+;* get_options processes any command line options.  Options are         *
+;* preceeded by either - or /.  There is a lot of flexibility here.     *
+;* Options can be specified separately, or as a group.  For example,    *
+;* the command "GPFILT -x -y -z" is equivalent to "GPFILT -xyz".        *
+;*                                                                      *
+;* This routine MUST return the address of the next argument in DX or   *
+;* carry flag set if there are no more options.  In other words, return *
+;* what was returned by the last call to get_arg.                       *
+;*                                                                      *
+;************************************************************************
+;
+get_options     proc
+        call    get_arg                 ;get command line arg
+        jnc     opt1
+; If at least one argument is required, use this line
+;       call    do_usage                ;displays usage msg and exits
+; If there are no required args, use this line
+        ret                             ;if no args, just return
+opt1:   mov     di, dx
+        mov     al,byte ptr ds:[di]
+
+        cmp     al,'-'                  ;if first character of arg is '-'
+        jz      opt_parse
+        cmp     al,'/'                  ;or '/', then get options
+        jz      opt_parse
+        ret                             ;otherwise exit
+opt_parse:
+        inc     di
+        mov     al,byte ptr ds:[di]
+        or      al,al                   ;if end of options string
+        jz      nxt_opt                 ;get cmd. line arg
+        cmp     al,'?'                  ;question means show usage info
+        jz      do_usage
+;
+;************************************************************************
+;*                                                                      *
+;* Code for processing other options goes here.  The current option     *
+;* character is in AL, and the remainder of the option string is pointed*
+;* to by DS:DI.                                                         *
+;*                                                                      *
+;************************************************************************
+;
+        jmp     short opt_parse
+
+nxt_opt:
+        call    get_arg                 ;get next command line arg
+        jnc     opt1                    ;if carry
+vld_args:                               ;then validate arguments
+;
+;************************************************************************
+;*                                                                      *
+;* Validate arguments.  If some options are mutually exclusive/dependent*
+;* use this area to validate them.  Whatever the case, if you must      *
+;* abort the program, call the do_usage procedure to display the usage  *
+;* message and exit the program.                                        *
+;*                                                                      *
+;************************************************************************
+;
+        ret                             ; no more options
+;
+;************************************************************************
+;*                                                                      *
+;* Filter does all the work.  Modify this routine to do what it is you  *
+;* need done.                                                           *
+;*                                                                      *
+;************************************************************************
+;
+filter  proc
+        call    getch                   ;get a character from input into AL
+        jbe     filt_done               ;exit on error or EOF
+        and     al, 7fh                 ;strip the high bit
+        call    putch                   ;and output it
+        jc      filt_ret                ;exit on error
+        jmp     short filter
+filt_done:
+        jc      filt_ret                ;carry set is error
+        call    write_buffer            ;output what remains of the buffer
+filt_ret:
+
+        ret
+filter  endp
+;
+;************************************************************************
+;*                                                                      *
+;*              Put any program-specific routines here                  *
+;*                                                                      *
+;************************************************************************
+
+;
+;************************************************************************
+;*                                                                      *
+;* For most programs, nothing beyond here should require modification.  *
+;* The routines that follow are standard routines used by almost every  *
+;* filter program.                                                      *
+;*                                                                      *
+;************************************************************************
+;
+;************************************************************************
+;*                                                                      *
+;* This routine outputs the usage message to the STDERR device and      *
+;* aborts the program with an error code.  A little processing is done  *
+;* here to get the program name and format the output.                  *
+;*                                                                      *
+;************************************************************************
+;
+do_usage:
+        mov     dx, offset crlf
+        call    err_msg                 ;output newline
+        mov     ah,30h                  ;get DOS version number
+        int     21h
+        sub     al,3                    ;check for version 3.x
+        jc      lt3                     ;if carry, earlier than 3.0
+;
+; For DOS 3.0 and later the full pathname of the file used to load this
+; program is stored at the end of the environment block.  We first scan
+; all of the environment strings in order to find the end of the env, then
+; scan the load pathname looking for the file name.
+;
+        push    es
+        mov     ax, word ptr ds:[PSP_ENV]
+        mov     es, ax                  ;ES is environment segment address
+        mov     di, 0
+        mov     cx, 0ffffh              ;this ought to be enuf
+        xor     ax, ax
+getvar: scasb                           ;get char
+        jz      end_env                 ;end of environment
+gv1:    repnz   scasb                   ;look for end of variable
+        jmp     short getvar            ;and loop 'till end of environment
+end_env:
+        inc     di
+        inc     di                      ;bump past word count
+;
+; ES:DI is now pointing to the beginning of the pathname used to load the
+; program.  We will now scan the filename looking for the last path specifier
+; and use THAT address to output the program name.  The program name is
+; output WITHOUT the extension.
+
+;
+        mov     dx, di
+fnloop: mov     al, byte ptr es:[di]
+        or      al, al                  ;if end of name
+        jz      do30                    ;then output it
+        inc     di
+        cmp     al, '\'                 ;if path specifier
+        jz      updp                    ;then update path pointer
+        cmp     al, '.'                 ;if '.'
+        jnz     fnloop
+        mov     byte ptr es:[di-1], 0   ;then place a 0 so we don't get ext
+        jmp     short fnloop            ; when outputting prog name
+updp:   mov     dx, di                  ;store
+        jmp     short fnloop
+;
+; ES:DX now points to the filename of the program loaded (without extension).
+; Output the program name and then go on with rest of usage message.
+;
+do30:   call    err_msg                 ;output program name
+        pop     es                      ;restore
+        jmp     short gopt3
+;
+; We arrive here if the current DOS version is earlier than 3.0.  Since the
+; loaded program name is not available from the OS, we'll output the name
+; entered in the 'prog_name' field above.
+;
+lt3:    mov     dx, offset prog_name
+        call    err_msg                 ;output the program name
+;
+; After outputting program name, we arrive here to output the rest of the
+; usage message.  This code assumes that the usage message has been
+; written as specified in the data area.
+;
+gopt3:  mov     dx, offset use_msg
+        call    err_msg                 ;output the message
+        mov     dx, offset usage
+        call    err_msg
+        mov     dx, offset use_msg1
+        call    err_msg
+        mov     ax,4c01h
+        int     21h                     ;and exit with error
+get_options     endp
+
+;
+;************************************************************************
+;*                                                                      *
+;* Output a message (ASCIIZ string) to the standard error device.       *
+;* Call with address of error message in ES:DX.                         *
+;*                                                                      *
+;************************************************************************
+;
+err_msg proc
+        cld
+        mov     di,dx                   ;string address in di
+        mov     cx,0ffffh
+        xor     ax,ax
+        repnz   scasb                   ;find end of string
+
+        xor     cx,0ffffh
+        dec     cx                      ;CX is string length
+        push    ds
+        mov     ax,es
+        mov     ds,ax                   ;DS is segment address
+        mov     ah,40h
+        mov     bx,word ptr cs:[errfile]
+        int     21h                     ;output message
+        pop     ds
+        ret
+err_msg endp
+
+;
+;************************************************************************
+;*                                                                      *
+;* getch returns the next character from the file in AL.                *
+;* Returns carry = 1 on error                                           *
+;*         ZF = 1 on EOF                                                *
+;* Upon exit, if either Carry or ZF is set, the contents of AL is       *
+;* undefined.                                                           *
+;*                                                                      *
+;************************************************************************
+;
+; Local variables used by the getch proc.
+eof     db      0                       ;set to 1 when EOF reached in read
+last_ch dw      ibfend                  ;pointer to last char in buffer
+
+getch   proc
+        mov     si,word ptr ds:[ibfptr] ;get input buffer pointer
+        cmp     si,word ptr ds:[last_ch];if not at end of buffer
+        jz      getch_eob
+getch1: lodsb                           ;character in AL
+        mov     word ptr ds:[ibfptr],si ;save buffer pointer
+        or      ah,1                    ;will clear Z flag
+        ret                             ;and done
+
+getch_eob:                              ;end of buffer processing
+        cmp     byte ptr ds:[eof], 1    ;end of file?
+        jnz     getch_read              ;nope, read file into buffer
+getch_eof:
+        xor     ax, ax                  ;set Z to indicate EOF
+        ret                             ;and return
+
+getch_read:                     ; Read the next buffer full from the file.
+        mov     ah,3fh                  ;read file function
+        mov     bx,word ptr ds:[infile] ;input file handle
+        mov     cx,ibfsz                ;#characters to read
+        mov     dx,offset inbuf         ;read into here
+        int     21h                     ;DOS'll do it for us
+        jc      read_err                ;Carry means error
+        or      ax,ax                   ;If AX is zero,
+        jz      getch_eof               ;we've reached end-of-file
+        add     ax,offset inbuf
+        mov     word ptr ds:[last_ch],ax;and save it
+        mov     si,offset inbuf
+        jmp     short getch1            ;and finish processing character
+
+read_err:                               ;return with error and...
+        mov     dx,offset read_err_msg  ; DX pointing to error message string
+        ret
+read_err_msg    db      'Read error', cr, lf, 0
+getch   endp
+
+;
+;************************************************************************
+;*                                                                      *
+;* putch writes the character passed in AL to the output file.          *
+;* Returns carry set on error.  The character in AL is retained.        *
+;*                                                                      *
+;************************************************************************
+;
+putch   proc
+        mov     di,word ptr ds:[obfptr] ;get output buffer pointer
+        stosb                           ;save the character
+        mov     word ptr ds:[obfptr],di ;and update buffer pointer
+        cmp     di,offset obfend        ;if buffer pointer == buff end
+        clc
+        jnz     putch_ret
+        push    ax
+        call    write_buffer            ;then we've got to write the buffer
+        pop     ax
+putch_ret:
+        ret
+putch   endp
+
+;
+;************************************************************************
+;*                                                                      *
+;* write_buffer writes the output buffer to the output file.            *
+;* This routine should not be called except by the putch proc. and at   *
+;* the end of all processing (as demonstrated in the filter proc).      *
+;*                                                                      *
+;************************************************************************
+;
+write_buffer    proc                    ;write buffer to output file
+        mov     ah, 40h                 ;write to file function
+        mov     bx, word ptr ds:[outfile];output file handle
+        mov     cx, word ptr ds:[obfptr]
+        sub     cx, offset outbuf       ;compute #bytes to write
+        mov     dx, offset outbuf       ;from this buffer
+        int     21h                     ;DOS'll do it
+        jc      write_err               ;carry is error
+        or      ax,ax                   ;return value of zero
+        jz      putch_full              ;indicates disk full
+        mov     word ptr ds:[obfptr],offset outbuf
+        clc
+        ret
+
+putch_full:                             ;disk is full
+        mov     dx,offset disk_full
+        stc                             ;exit with error
+        ret
+
+write_err:                              ;error occured during write
+
+        mov     dx,offset write_err_msg
+        stc                             ;return with error
+        ret
+write_err_msg   db      'Write error', cr, lf, 0
+disk_full       db      'Disk full', cr, lf, 0
+
+write_buffer    endp
+
+;
+;************************************************************************
+;*                                                                      *
+;* get_arg - Returns the address of the next command line argument in   *
+;* DX.  The argument is in the form of an ASCIIZ string.                *
+;* Returns Carry = 1 if no more command line arguments.                 *
+;* Upon exit, if Carry is set, the contents of DX is undefined.         *
+;*                                                                      *
+;************************************************************************
+;
+get_arg proc
+        mov     si,word ptr [cmd_ptr]
+skip_space:                             ;scan over leading spaces and commas
+        lodsb
+        cmp     al,0                    ;if we get a null
+        jz      sk0
+        cmp     al,cr                   ;or a CR,
+        jnz     sk1
+sk0:    stc                             ;set carry to indicate failure
+        ret                             ;and exit
+sk1:    cmp     al,space
+        jz      skip_space              ;loop until no more spaces
+        cmp     al,','
+        jz      skip_space              ;or commas
+        cmp     al,tab
+        jz      skip_space              ;or tabs
+
+        mov     dx,si                   ;start of argument
+        dec     dx
+get_arg1:
+        lodsb                           ;get next character
+        cmp     al,cr                   ;argument seperators are CR,
+        jz      get_arg2
+        cmp     al,space                ;space,
+        jz      get_arg2
+        cmp     al,','                  ;comma,
+        jz      get_arg2
+        cmp     al,tab                  ;and tab
+        jnz     get_arg1
+
+get_arg2:
+        mov     byte ptr ds:[si-1], 0   ;delimit argument with 0
+        cmp     al, cr                  ;if char is CR then we've reached
+        jnz     ga2                     ; the end of the argument list
+        dec     si
+ga2:    mov     word ptr ds:[cmd_ptr], si ;save for next time 'round
+        ret                             ;and return
+get_arg endp
+
+endcode equ     $
+
+cseg    ends
+        end     start
+
+~

@@ -1,0 +1,605 @@
+JOURNAL: assembly_language_magazine
+TITULO: The Assembly Language Magazine 1 • Neperos
+URL: https://www.neperos.com/article/rrc9xn97214dd260
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+`                                DMA SOURCE
+
+PAGE 60,132
+TITLE DMA MEMORY TO MEMORY
+DMA      EQU 0
+STACK       SEGMENT PUBLIC 'STACK'
+     DB  32 DUP('STACK')
+STACK       ENDS
+DATA     SEGMENT PUBLIC 'DATA'
+SOURCE      DW   08000H
+TARGET      DW   09000H
+NUMBER      DW   800H
+INCDEC      DB   0
+PAGER       DB   0BH    ;PAGE (O TO F)
+FILL     DB 0    ;2 IF A FILL OP
+DATA     ENDS
+ASSUME      CS:CODE,DS:DATA,ES:DATA
+CODE     SEGMENT PUBLIC 'CODE'
+START:
+     MOV AX,DATA
+     MOV DS,AX
+     MOV AX,0B800H
+     MOV ES,AX
+PAGE:
+     MOV AL,PAGER ;PAGE TO OPERATE IN
+     OUT 83H,AL
+UNDMA:
+     OUT 0DH,AL   ;MASTER RESET OF DMA
+     MOV DX,03D8H
+     MOV AL,1
+     OUT DX,AL
+     MOV AX,SOURCE     ;WHERE IS IT COMING FROM
+     OUT 0H,AL
+     MOV AL,AH
+     OUT 0H,AL
+     MOV AX,TARGET     ;WHERE TO PUT IT
+     OUT 2H,AL
+     MOV AL,AH
+     OUT 2H,AL
+     MOV AX,NUMBER     ;HOW MANY
+     OUT 3H,AL
+     MOV AL,AH
+     OUT 3H,AL
+     MOV AL,009H  ;ENABLE M TO M,COMPRESSED
+     OR  AL,FILL  ;WILL BE 2 IF FILL OP
+     OUT 8H,AL
+     MOV AL,088H  ;BLOCK MODE, INC, READ
+     OR  AL,INCDEC     ;WILL BE 20H IF DEC
+     OUT 0BH,AL
+     MOV AL,85H   ;BLOCK MODE, INC, WRITE
+     OR  AL,INCDEC     ;WILL BE 20H IF DEC
+     OUT 0BH,AL
+     MOV AL,4    ;THIS IS THE REQUEST
+     OUT 9,AL    ;DO IT
+     MOV AL,9
+     OUT DX,AL
+RESET:      OUT  0DH,AL  ;THIS IS A MASTER RESET
+     OUT 0CH,AL   ;RESET F/L F/F
+     MOV AL,01
+     OUT 0,AL
+     OUT 0,AL
+REINIT:
+     MOV AL,0
+     OUT 83H,AL   ;MOVES REFRESH TO BASE PAGE
+     MOV AL,0FFH
+     OUT 1,AL
+     PUSH   AX
+     OUT 1,AL
+     OUT 0BH,AL
+     INC AL  ;MODE CHAN3
+     OUT 0BH,AL
+     PUSH   AX
+     POP AX
+     POP AX
+     POP AX
+     MOV AH,4CH
+     INT 21H
+CODE     ENDS
+END      START
+`
+                MOV     AH,0
+                INT     016H                    ;get a key & scancode
+                MOV     DX,AX                   ;save keystroke in DX
+                MOV     AH,2
+                INT     016H                    ;get shift state in AL
+`               PAGE    60,132
+                TITLE   SHOWKEY - Shows key codes
+;
+;
+COMMENT~*********************************************************************
+*  --++**> All code in this file is Copyright 1989 by David O'Riva <**++--  *
+*****************************************************************************
+*                                                                           *
+* Written for the Microsoft Macro Assembler version 5.1                     *
+*                                                                           *
+*  MUST BE CONVERTED INTO A .COM FILE BEFORE RUNNING!!!                     *
+*                                                                           *
+*                                                                           *
+* Short advertisement - use QEdit!  Get it from 143/37!                     *
+*                                                                           *
+****************************************************************************~
+.XLIST
+;
+; Macros used by this program
+;
+
+?PLevel         =       0
+
+PNPROC          MACRO   PNAME           ;;declare near public procedure
+                IF2
+                %OUT    Routine: &PNAME
+                ENDIF
+                PUBLIC  &PNAME
+&PNAME          PROC    NEAR
+?PLevel         =       ?PLevel+1       ;;next level of nesting
+@@SAVE_NAME     &PNAME,%?PLevel
+                ENDM
+
+ENDPROC         MACRO
+@@REC_NAME      %?PLevel
+@@EP1           %@@TEMP
+?PLevel         =       ?PLevel-1
+                ENDM
+
+@@SAVE_NAME     MACRO   PNAME,LVL
+?PN&LVL         EQU     <&PNAME>
+                ENDM
+
+@@REC_NAME      MACRO   LVL
+@@TEMP          EQU     <?PN&LVL>
+                ENDM
+
+@@EP1           MACRO   PNAME
+&PNAME          ENDP
+                ENDM
+
+PUSHM           MACRO   LST
+IRP             REG,<&LST&>
+                PUSH    REG
+                ENDM
+                ENDM
+
+POPM            MACRO   LST
+IRP             REG,<&LST&>
+                POP     REG
+                ENDM
+                ENDM
+
+@CHANGE_VECT    MACRO   INUM,GARB,NEW,GARB2,SAVEAREA
+                MOV     AX,0
+                MOV     ES,AX
+                MOV     AX,ES:[INUM*4]
+                MOV     DX,ES:[INUM*4+2]
+                MOV     WPTR CS:[SAVEAREA],AX
+                MOV     WPTR CS:[SAVEAREA+2],DX
+                MOV     AX,OFFSET CS:NEW
+                CLI
+                MOV     ES:[INUM*4],AX
+                MOV     ES:[INUM*4+2],CS
+                STI
+                ENDM
+
+@RESTORE_VECT   MACRO   INUM,GARB,SAVEAREA
+                MOV     AX,0
+                MOV     ES,AX
+                MOV     AX,WPTR CS:[SAVEAREA]
+                MOV     DX,WPTR CS:[SAVEAREA+2]
+                CLI
+                MOV     ES:[INUM*4],AX
+                MOV     ES:[INUM*4+2],DX
+                STI
+                ENDM
+
+BPTR            EQU     <BYTE PTR>
+WPTR            EQU     <WORD PTR>
+DPTR            EQU     <DWORD PTR>
+CR              EQU     <13>
+LF              EQU     <10>
+JR              EQU     <JMP     SHORT>
+
+INT_CTRL        EQU     020H    ;Interrupt control port
+EOI             EQU     020H    ;Reset interrupt controller command
+KB_DATA         EQU     060H    ;Keyboard data port
+KB_CTRL         EQU     061H    ;Keyboard control port
+;
+;****************************************************************************
+;
+BIOSDATA        SEGMENT AT 00040H
+
+;----------------------------------------------------------------------------
+;Keyboard Data Area
+;----------------------------------------------------------------------------
+
+                ORG     00017H
+KB_FLAG         LABEL   BYTE
+
+;----- Shift flag equates within KB_FLAG
+
+        INS_STATE       EQU     80H     ;INSERT state is active
+        CAPS_STATE      EQU     40H     ;CAPS LOCK state toggled
+        NUM_STATE       EQU     20H     ;NUM LOCK state toggled
+        SCROLL_STATE    EQU     10H     ;SCROLL LOCK state toggled
+        ALT_SHIFT       EQU     08H     ;ALT key depressed
+        CTRL_SHIFT      EQU     04H     ;CTRL key depressed
+        LEFT_SHIFT      EQU     02H     ;left SHIFT key depressed
+        RIGHT_SHIFT     EQU     01H     ;right SHIFT key depressed
+
+                ORG     00018H
+KB_FLAG_1       LABEL   BYTE
+
+;----- Shift flag equates within KB_FLAG_1
+
+        INS_SHIFT       EQU     80H     ;INSERT key depressed
+        CAPS_SHIFT      EQU     40H     ;CAPS LOCK key depressed
+        NUM_SHIFT       EQU     20H     ;NUM LOCK key depressed
+        SCROLL_SHIFT    EQU     10H     ;SCROLL LOCK key depressed
+        HOLD_STATE      EQU     08H     ;suspend key has been toggled
+
+                ORG     00019H
+ALT_INPUT       LABEL   BYTE            ;storage for alternate keypad entry
+
+                ORG     0001AH
+BUFFER_HEAD     LABEL   WORD            ;pointer to head of keyboard buffer
+
+                ORG     0001CH
+BUFFER_TAIL     LABEL   WORD            ;pointer to tail of keyboard buffer
+
+                ORG     0001EH
+KB_BUFFER       LABEL   WORD            ;keyboard buffer
+
+                ORG     0003EH
+KB_BUFFER_END   LABEL   WORD
+
+;----- HEAD = TAIL indicates that the buffer is empty
+
+        NUM_KEY         EQU     69      ;scan code for NUM LOCK
+        SCROLL_KEY      EQU     70      ;sc for SCROLL LOCK
+        ALT_KEY         EQU     56      ;sc for ALT key
+        CTL_KEY         EQU     29      ;sc for CTRL key
+        CAPS_KEY        EQU     58
+        LEFT_KEY        EQU     42
+        RIGHT_KEY       EQU     54
+        INS_KEY         EQU     82
+        DEL_KEY         EQU     83
+
+BIOSDATA        ENDS
+
+
+.LIST
+.SALL
+;
+;****************************************************************************
+;
+CODE            SEGMENT PARA PUBLIC 'CODE'
+                ASSUME  CS:CODE,DS:CODE,ES:CODE,SS:CODE
+
+MAIN            PROC    FAR
+                ORG     100H
+
+ENTRY:          JMP     INSTALL
+
+;============================================================================
+;
+; MY LOCAL DATA
+;
+;
+;
+OLD9            DD      ?       ;old INT 9 vector
+;
+;
+LAST_KEY        DB      ?       ;make code from key trap
+LAST_SHIFT      DB      ?       ;shift state on trap
+KEYPRESSED      DB      ?       ;TRAP flag - non-zero = key was trapped
+LINECOUNT       DB      ?       ;current count of lines on screen
+SHIFTOVL        DB      'RLCA'  ;
+
+NOTICE          LABEL   BYTE
+DB CR,LF
+DB 'SHOWKEY  v1.0  12-01-1988',CR,LF
+DB 'COPYRIGHT 1988 ORIVATION',CR,LF
+DB CR,LF
+DB 'SHOWKEY shows the incoming scan codes from the keyboard hardware',CR,LF
+DB '    and from the BIOS, and the shifts in effect at the press.',CR,LF
+DB '    Type a "Q" to quit.',CR,LF
+
+LINE0           DB      '+INCOMING CODES--+------+------+------+',CR,LF
+                DB      '| ASCII | SHIFTS | KEYB | BIOS | EXTD |',CR,LF
+                DB      '| CHAR  |  RLCA  | CODE | CODE | CODE |',CR,LF
+                DB      '+-------+--------+------+------+------+',CR,LF,'$'
+
+ILINE           DB      '|   '
+ACHAR           DB      ' '
+                DB      '   |  '
+SHIFTS          DB      'RLCA'
+                DB      '  |  '
+KBC             DB      '00'
+                DB      '  |  '
+BIOSC           DB      '00'
+                DB      '  |  '
+EXTC            DB      '00'
+                DB      '  |',CR,LF,'$'
+;
+;
+;============================================================================
+
+
+                PAGE
+;****************************************************************************
+; START - main program loop
+;
+;
+;     ENTRY:    from command line
+;
+;      EXIT:    ???
+;
+; DESTROYED:    ALL
+;
+;----------------------------------------------------------------------------
+PNPROC          START
+
+                PUSHM   <CS,CS>
+                POPM    <ES,DS>
+;----------------------------------------------------------------------------
+; print copyright notice
+;----------------------------------------------------------------------------
+                MOV     AH,9
+                MOV     DX,OFFSET NOTICE
+                INT     021H
+                MOV     LINECOUNT,20
+;----------------------------------------------------------------------------
+;
+;
+; MAIN LOOP
+;
+;
+;----------------------------------------------------------------------------
+NEXT_CHAR_IN:   DEC     LINECOUNT
+                JNZ     S_1
+;
+; reprint column headers if scrolled off screen
+;
+                MOV     DX,OFFSET LINE0
+                MOV     AH,9
+                INT     021H
+                MOV     LINECOUNT,20
+;----------------------------------------------------------------------------
+; wait until our trap finds something
+;----------------------------------------------------------------------------
+S_1:            CMP     CS:KEYPRESSED,0
+                JZ      S_1
+;----------------------------------------------------------------------------
+; reset trap and get 'make' code of key pressed
+;----------------------------------------------------------------------------
+                MOV     CS:KEYPRESSED,0
+                MOV     AL,LAST_KEY
+                MOV     SI,OFFSET KBC
+                CALL    REGISTERTOTEXT
+;----------------------------------------------------------------------------
+; did BIOS pick up on the key?
+;----------------------------------------------------------------------------
+                MOV     AH,1
+                INT     016H
+S_2:            JNZ     S_3
+;----------------------------------------------------------------------------
+; if BIOS didn't get it, print dashes instead
+;----------------------------------------------------------------------------
+                MOV     WPTR BIOSC,('-'*256+'-')
+                MOV     WPTR EXTC,('-'*256+'-')
+                MOV     ACHAR,' '
+                JR      S_6
+;----------------------------------------------------------------------------
+; print the key BIOS found
+;----------------------------------------------------------------------------
+S_3:            MOV     AH,0
+                INT     016H
+                PUSH    AX
+                MOV     ACHAR,AL
+;
+; since we're using cooked console output, only print chars > 32
+;
+                CMP     AL,' '
+                JAE     S_5
+
+                MOV     ACHAR,' '
+;
+; get ASCII code of character
+;
+S_5:            MOV     SI,OFFSET BIOSC
+                CALL    REGISTERTOTEXT
+;
+; and get extended (scan) code from BIOS
+;
+                MOV     SI,OFFSET EXTC
+                POP     AX
+                MOV     AL,AH
+                CALL    REGISTERTOTEXT
+;----------------------------------------------------------------------------
+; read shift states in effect at the time of the press
+;----------------------------------------------------------------------------
+S_6:            MOV     AX,WPTR SHIFTOVL        ;* restore shift characters to
+                MOV     WPTR SHIFTS,AX          ;|   output string
+                MOV     AX,WPTR SHIFTOVL+2      ;|
+                MOV     WPTR SHIFTS+2,AX        ;*
+                MOV     SI,OFFSET SHIFTS        ;SI -> shift info to display
+                MOV     AL,LAST_SHIFT           ;AL = shift codes in BIOSDATA
+                MOV     CX,4                    ;CX = # of shifts to check
+
+S_7:            SHR     AL,1                    ;shift bit -> carry flag
+                JC      S_8                     ;if set, bypass this one
+                MOV     BPTR [SI],' '           ;clear this shift character
+S_8:            INC     SI                      ;SI -> next shift character
+                LOOP    S_7                     ;check it
+;----------------------------------------------------------------------------
+; print a line of information about the keypress
+;----------------------------------------------------------------------------
+                MOV     AH,9
+                MOV     DX,OFFSET ILINE
+                INT     021H
+;----------------------------------------------------------------------------
+; if this character was a 'Q', then leave now
+;----------------------------------------------------------------------------
+                MOV     AL,ACHAR
+                CMP     AL,'Q'
+                JZ      S_OUT
+;----------------------------------------------------------------------------
+; more characters in BIOS buffer?
+;----------------------------------------------------------------------------
+                MOV     AH,1
+                INT     016H
+                JNZ     S_2
+;----------------------------------------------------------------------------
+; do next key
+;----------------------------------------------------------------------------
+                JMP     NEXT_CHAR_IN
+
+;----------------------------------------------------------------------------
+; leave
+;----------------------------------------------------------------------------
+S_OUT:          JMP     UNLOAD
+
+ENDPROC
+
+
+;****************************************************************************
+; REGISTERTOTEXT - Converts AL into ASCII hex digits in CS:[SI]
+;
+;
+;     ENTRY:    AL = register to translate
+;               SI = place to put translated digits
+;
+;      EXIT:    AX = hex digits
+;
+; DESTROYED:    AX
+;
+;----------------------------------------------------------------------------
+ASSUME ds:NOTHING,es:NOTHING
+PNPROC          REGISTERTOTEXT
+;----------------------------------------------------------------------------
+; split AL into two nibbles
+;----------------------------------------------------------------------------
+                MOV     AH,AL
+                SHR     AH,1
+                SHR     AH,1
+                SHR     AH,1
+                SHR     AH,1
+                AND     AL,0FH
+;----------------------------------------------------------------------------
+; convert AL into a hex digit
+;----------------------------------------------------------------------------
+                ADD     AL,'0'                  ;AL = actual digit
+                CMP     AL,'9'
+                JBE     R_1
+                ADD     AL,'A'-'0'-10
+;----------------------------------------------------------------------------
+; convert AH into a hex digit
+;----------------------------------------------------------------------------
+R_1:            ADD     AH,'0'                  ;AH = actual digit
+                CMP     AH,'9'
+                JBE     R_2
+                ADD     AH,'A'-'0'-10
+;----------------------------------------------------------------------------
+; store hex number in [SI]
+;----------------------------------------------------------------------------
+R_2:            MOV     CS:[SI],AH
+                MOV     CS:[SI+1],AL
+                RET
+ENDPROC
+
+
+                PAGE
+;****************************************************************************
+; TRAPPER9 - Intercepts the incoming keyboard scan code
+;
+;       This routine intercepts the keyboard hardware interrupt, looking
+; for a valid "make" code.  If such a code is found, it is stored in local
+; data along with the current shift state, and a flag is set indicating that
+; a keypress was trapped.
+;
+;     ENTRY:    from IRQ 1, machine state is ???
+;
+;      EXIT:    continues KB interrupt chain
+;
+; DESTROYED:    none
+;
+;----------------------------------------------------------------------------
+ASSUME ds:BIOSDATA,es:NOTHING
+PNPROC          TRAPPER9
+
+                STI                     ;since the keyboard interrupt mask
+                                        ;is never cleared within this routine,
+                                        ;there is no chance of accidental
+                                        ;re-entry with interrupts enabled
+                PUSHM   <AX,BX,DS>      ;save everthing I use
+
+                MOV     AX,SEG BIOSDATA ;DS-> BIOS's data seg
+                MOV     DS,AX
+
+                IN      AL,KB_DATA      ;Poll keyboard controller
+                TEST    AL,080H         ;See if we got a 'make' code
+                JNZ     T_ChainOn       ;If it's a 'break' code, ignore it...
+;----------------------------------------------------------------------------
+; ignore the four shift keys (CTRL, ATL, L-SHIFT, R-SHIFT)
+;----------------------------------------------------------------------------
+                CMP     AL,038H
+                JZ      T_ChainOn
+                CMP     AL,02AH
+                JZ      T_ChainOn
+                CMP     AL,01DH
+                JZ      T_ChainOn
+                CMP     AL,036H
+                JZ      T_ChainOn
+;----------------------------------------------------------------------------
+; save info about this key
+;----------------------------------------------------------------------------
+                MOV     CS:LAST_KEY,AL  ;save key make code
+                MOV     AL,KB_FLAG
+                MOV     CS:LAST_SHIFT,AL;save current shift state
+                MOV     CS:KEYPRESSED,1 ;set 'TRAPPED' flag
+
+;----------------------------------------------------------------------------
+; Continue down the KB handler chain...
+;----------------------------------------------------------------------------
+T_chainon:      POPM    <DS,BX,AX>
+                JMP     DWORD PTR CS:OLD9
+ENDPROC
+
+                PAGE
+;****************************************************************************
+; UNLOAD - Unhooks all vectors and exits
+;
+;
+;     ENTRY:    nothing
+;
+;      EXIT:    never exits.
+;
+; DESTROYED:    this program.
+;
+;----------------------------------------------------------------------------
+ASSUME ds:CODE,es:CODE
+PNPROC          UNLOAD
+
+                @RESTORE_VECT 9 FROM OLD9       ;Restore keyboard vector
+                MOV     AX,04C00H               ;Exit w/ERRORLEVEL 0
+                INT     021H
+ENDPROC
+
+
+                PAGE
+;****************************************************************************
+; INSTALL - Installs traps, then runs the program.
+;
+;
+;     ENTRY:    called on entry to the program
+;
+;      EXIT:    starts running main code
+;
+; DESTROYED:    assume ALL but DS
+;
+;----------------------------------------------------------------------------
+ASSUME ds:CODE,es:CODE
+PNPROC          INSTALL
+;----------------------------------------------------------------------------
+; install our keyboard hardware interrupt trap
+;----------------------------------------------------------------------------
+                @CHANGE_VECT 9 TO TRAPPER9 SAVEIN OLD9
+;----------------------------------------------------------------------------
+; continue program execution
+;----------------------------------------------------------------------------
+                JMP     START
+ENDPROC
+
+
+MAIN            ENDP
+;
+;****************************************************************************
+;
+CODE            ENDS
+                END     ENTRY`

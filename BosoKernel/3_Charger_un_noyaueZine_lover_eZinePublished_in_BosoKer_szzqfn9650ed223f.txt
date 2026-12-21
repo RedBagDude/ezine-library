@@ -1,0 +1,121 @@
+JOURNAL: BosoKernel
+TITULO: 3. Charger un noyau • Neperos
+URL: https://www.neperos.com/article/szzqfn9650ed223f
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+%define BASE	0x100
+%define KSIZE	1	; nombre de secteurs de 512 octets a charger
+
+[BITS 16]
+[ORG 0x0]
+
+jmp start
+%include "UTIL.INC"
+start:
+	mov [bootdrv],dl	; recuparation de l'unite de boot
+
+; initialisation des segments en 0x07C0
+	mov ax,0x07C0
+	mov ds,ax
+	mov es,ax
+	mov ax,0x8000	; stack en 0xFFFF
+	mov ss,ax
+	mov sp, 0xf000
+
+; affiche un msg
+	mov si,msgDebut
+	call afficher
+
+; charger le noyau
+	xor ax,ax
+	int 0x13
+
+	push es
+	mov ax,BASE
+	mov es,ax
+	mov bx,0
+
+	mov ah,2
+	mov al,KSIZE
+	mov ch,0
+	mov cl,2
+	mov dh,0
+	mov dl,[bootdrv]
+	int 0x13
+	pop es
+
+; saut vers le kernel
+	jmp dword BASE:0
+
+
+msgDebut	db	"Chargement du kernel",13,10,0
+
+bootdrv: db 0
+
+;; NOP jusqu'a 510
+times 510-($-$$) db 144
+dw 0xAA55
+    jmp start
+    %include "UTIL.INC"
+    start:
+    mov [bootdrv],dl	; recuparation de l'unite de boot
+; charger le noyau
+	xor ax,ax
+	int 0x13
+
+	push es
+	mov ax,BASE
+	mov es,ax
+	mov bx,0
+
+	mov ah,2
+	mov al,KSIZE
+	mov ch,0
+	mov cl,2
+	mov dh,0
+	mov dl,[bootdrv]
+	int 0x13
+	pop es
+    ; saut vers le kernel
+    jmp dword BASE:0
+[BITS 16]
+[ORG 0x0]
+
+jmp start
+
+%include "UTIL.INC"
+
+start:
+; initialisation des segments en 0x100
+	mov ax,0x100
+	mov ds,ax
+	mov es,ax
+	mov ax,0x8000	; stack en 0xFFFF
+	mov ss,ax
+	mov sp, 0xf000
+
+; affiche un msg
+	mov si,msg00
+	call afficher
+
+end:
+	jmp end
+
+
+msg00: db 'Kernel is speaking !',10,0
+    $ ls
+    UTIL.INC bootsect.asm kernel.asm
+$ nasm -f bin -o bootsect bootsect.asm
+$ nasm -f bin -o kernel kernel.asm
+$ ls -l
+total 14
+-rw-r--r--   1 am       users        492 Jan 17 17:20 UTIL.INC
+-rw-r--r--   1 am       users        512 Jan 19 18:16 bootsect
+-rw-r--r--   1 am       users        715 Jan 17 17:22 bootsect.asm
+-rw-r--r--   1 am       users        297 Jan 17 17:50 kernel.asm
+-rw-r--r--   1 am       users         69 Jan 19 18:16 kernel
+$ cat bootsect kernel /dev/zero | dd of=floppy bs=512 count=2880
+$ ls -l floppy
+-rw-r--r--   1 am       users    1474117 Jan 19 18:27 floppy

@@ -1,0 +1,290 @@
+JOURNAL: 7A69
+TITULO: 7A69 Issue 15 - Un loader y un crack • Neperos
+URL: https://www.neperos.com/article/ry3894a2902bc4d6
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+|-----------------------------------------------------------------------------|
+  [ 7a69#15 ]                                                  [ 23-11-2003 ]
+ \                                                                           /
+  \-------------------------------------------------------------------------/
+   { 12 - Un loader y un crack.                                 }{ Marconi }
+   |-----------------------------------------------------------------------|
+
+
+/************************************************************************/
+/*                                                                      */
+/*                      acehide v1.22                                   */
+/*                      www.zslab.com                                   */
+/*               Ejemplo de un loader y un crack                        */
+/*                                                                      */
+/*                      dificultad: baja                                */
+/*        herramientas usadas: W32Dasm, PEditor,PDump32,Masm32          */
+/*                                                                      */
+/*                         Marconi                                      */
+/*                     inocraM@yahoo.com                                */
+/*                                                                      */
+/*                 Miercoles, 5 de febrero del 2003                     */
+/*                                                                      */
+/*              1™ revision: Jueves, 6 de febrero del 2003              */
+/*                                                                      */
+/************************************************************************/
+ ; introduciendo como nombre = Marconi
+ ; y como serial = 1234567890
+ :00407098      call 0041BF3B                   ; eax= tamaño del serial
+ :0040709D      mov esi, dword ptr [esp+10]     ; esi->serial
+ :004070A1      mov eax, dword ptr [esi-08]     ; eax= tamaño del serial
+ :004070A4      cmp eax, 0000001D               ; tamserial < 29?
+ :004070A7      jl 00407167                     ; la cagamos.
+ 452095782509826028571034161456
+ :004070DF      mov al, byte ptr [esi+1B]       ;esi->serial
+ :004070E2      pop ebp
+ :004070E3      cmp al, 30                      ;al=caracter 0x1b
+ :004070E5      jl 004070F3
+ :004070E7      cmp al, 39
+ :004070E9      jg 004070F3                     ;saltamos si no es un num.
+ :004070EB      movsx eax, al
+ :004070EE      sub eax, 00000030               ;eax=ese digito
+ :004070F1      jmp 00407105
+ :00407105      mov cl, byte ptr [esi+1C]       ;idemp con la pos 0x1c
+ :00407108      shl al, 04                      ; al*=16
+ :0040710B      cmp cl, 30
+ :0040710E      jl 0040711D
+ :00407110      cmp cl, 39
+ :00407113      jg 0040711D
+ :00407115      movsx ecx, cl
+ :00407118      sub ecx, 00000030
+ :0040711B      jmp 00407131
+ :00407131      or al, cl
+ :00407133      mov cl, byte ptr [esp+0F]
+ :00407137      xor cl, al                      ; si no son iguales
+ :00407139      jne 00407163                    ; la cagamos
+        pos(0x1b)*16+pos(0x1c)==6 ---> pos(0x1b)=0 y pos(0x1c)=6
+ 452095782509826028571034161066
+ :0040A466      cmp eax, 0000000A       ; eax= numero de dias
+ :0040A469      jbe 0040A4C6            ; a los 10 dias pasa algo
+ :0040A4C6      cmp dword ptr [00433994], 0000001E      ; a los 30 dias...
+ :0040A4CD      jbe 0040A55F
+ :004051AF      call 0041DFBE
+ :004051B4      mov al, byte ptr [0043388D]     ; comprobacion
+ :004051B9      test al, al                     ; al==0?
+ :004051BB      je 004051EA                     ; la cagamos
+ :00404CCC      mov byte ptr [eax+0000010D], 00
+/********************************acehide.asm - (loader) *****************
+ ;
+ ; loader para el acehide v1.22
+ ; version 1.1
+ ;
+ ; Marconi
+ ; Febrero del 2003
+ ; inocram@yahoo.com
+ ;
+ ;
+ ; ml /c /coff acehide.asm
+ ; link /SUBSYSTEM:WINDOWS acehide.obj
+ ;
+
+ .386
+ .MODEL flat,STDCALL
+ option casemap:none
+
+ include c:\masm32\include\windows.inc
+ include c:\masm32\include\kernel32.inc
+ include c:\masm32\include\user32.inc
+ includelib c:\masm32\lib\kernel32.lib
+ includelib c:\masm32\lib\user32.lib
+
+ .data
+ error      db  "Error en la aplicacion...",0
+ procsi     dd  0
+ archivo    db  "c:\Archivos de programa\aceHide\aceHide.exe",0
+ nval       db  1
+ nbpx       db  0cch
+ noldbpx    db  0c3h
+ vapatch    dd  00404cd2h
+ vabpx      dd  0043f3bfh
+ ALIGN      4
+ contexto   CONTEXT<CONTEXT_CONTROL,0>
+ devento    DEBUG_EVENT <0>
+
+
+.data?
+ infoinicio STARTUPINFO <?>
+ procinfo   PROCESS_INFORMATION <?>
+ cad        dd  ?
+
+
+.code
+ inicio:
+
+    ;---------
+    ; crear el proceso
+    ;---------
+    invoke      GetStartupInfo,addr infoinicio
+    invoke      CreateProcess,NULL,addr archivo,NULL,NULL,FALSE,\
+                             DEBUG_ONLY_THIS_PROCESS+NORMAL_PRIORITY_CLASS,\
+                             NULL,NULL,addr infoinicio, addr procinfo
+    test        eax,eax
+    je          fallo
+    inc         procsi
+
+    ;---------
+    ; poner el bpx
+    ;---------
+      invoke      WriteProcessMemory, procinfo.hProcess,vabpx,addr nbpx,\
+                                    1,NULL
+      test        eax,eax
+      je          fallo
+
+    ;---------
+    ; Esperar por las peticiones
+    ;---------
+
+    .WHILE TRUE
+       invoke      WaitForDebugEvent, addr devento, INFINITE
+        .IF  devento.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT
+            .break
+        .ELSEIF devento.dwDebugEventCode == EXCEPTION_DEBUG_EVENT
+               .IF   devento.u.Exception.pExceptionRecord.ExceptionCode \
+                                                == EXCEPTION_BREAKPOINT
+                mov     eax, \
+                        devento.u.Exception.pExceptionRecord.ExceptionAddress
+                .IF     eax == vabpx
+                     ;---------
+                     ; quitar el punto de ruptura
+                     ;---------
+                     invoke      WriteProcessMemory,procinfo.hProcess,vabpx,\
+                                 addr noldbpx, 1,NULL
+                     mov         contexto.ContextFlags, CONTEXT_CONTROL
+                     invoke      GetThreadContext, procinfo.hThread,\
+                                                   addr contexto
+                     dec         contexto.regEip
+                     invoke      SetThreadContext, procinfo.hThread,\
+                                                   addr contexto
+                     ;---------
+                     ; parchear el .exe
+                     ;---------
+                     invoke      WriteProcessMemory,procinfo.hProcess,\
+                                             vapatch, addr nval,1,NULL
+
+                .ENDIF
+          .ENDIF
+          invoke ContinueDebugEvent, devento.dwProcessId , \
+                        devento.dwThreadId, DBG_CONTINUE
+        .ENDIF
+      invoke ContinueDebugEvent, devento.dwProcessId , \
+                        devento.dwThreadId, DBG_CONTINUE
+    .ENDW
+
+    jmp salida
+
+fallo:
+    invoke      GetLastError
+    invoke      FormatMessage,FORMAT_MESSAGE_ALLOCATE_BUFFER + \
+                       FORMAT_MESSAGE_FROM_SYSTEM,NULL,eax,0,addr cad,0\
+                       ,NULL
+    cmp         procsi,0
+    je          mensaje
+    invoke      TerminateProcess,procinfo.hProcess,0
+ mensaje:
+    invoke      MessageBox,0,cad,addr error,MB_OK+MB_ICONINFORMATION
+    invoke      LocalFree,cad
+ salida:
+    invoke      ExitProcess,NULL
+ end inicio
+
+
+/***************************** fin del archivo *************************
+ :0043F3A9      mov dword ptr [ebp+000003A8], eax
+/********************************acehide.asm - (crack) *****************
+ ;
+ ; crack para el acehide v1.22
+ ; Marconi
+ ; Febrero del 2003
+ ; inocram@yahoo.com
+ ;
+ ;
+ ; ml /c /coff acehide.asm
+ ; link /SUBSYSTEM:WINDOWS acehide.obj
+ ;
+
+ .386
+ .MODEL flat,STDCALL
+ option casemap:none
+
+ include c:\masm32\include\windows.inc
+ include c:\masm32\include\kernel32.inc
+ includelib c:\masm32\lib\kernel32.lib
+
+ .data
+ ;---------
+ ; archivo a parchear y offsets donde parchear
+ ;---------
+ archivo   db  "c:\Archivos de programa\AceHide\AceHide.exe",0
+ offset1   dd   0001b66bh
+ offset2   dd   00019dbah
+ offset3   dd   00019da9h
+
+
+.data?
+    handle  HANDLE  ?
+    cuantos dd      ?
+
+.code
+
+  ;---------
+  ; Desde aqui hasta fincodigo son los datos con los que hay que parchear
+  ;---------
+  codigo1:
+    push   eax
+    mov    eax, 00404cd2h
+    mov    byte ptr [eax],1
+    pop    eax
+    push   0040cbc4h
+    ret
+ codigo2:
+    push   00440c6bh
+    ret
+ codigo3:
+    dec     eax
+    inc     eax
+    dec     eax
+    inc     eax
+    dec     eax
+    inc     eax
+ fincodigo:
+ inicio:
+    ;---------
+    ; punto de entrada
+    ; abrimos el archivo
+    ; y vamos escribiendo los datos
+    ;---------
+    invoke  CreateFile, addr archivo,GENERIC_WRITE,FILE_SHARE_READ,NULL, \
+                   OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL
+    cmp     eax, INVALID_HANDLE_VALUE
+    je      fallo
+    mov     handle,eax
+    invoke  SetFilePointer,handle,offset2,NULL,FILE_BEGIN
+    cmp     eax,-1
+    je      falloaa
+    invoke  WriteFile, handle, codigo2, codigo3-codigo2, addr cuantos, NULL
+    invoke  SetFilePointer,handle,offset1,NULL,FILE_BEGIN
+    cmp     eax,-1
+    je      falloaa
+    invoke  WriteFile, handle, codigo1, codigo2-codigo1, addr cuantos, NULL
+    invoke  SetFilePointer,handle,offset3,NULL,FILE_BEGIN
+    cmp     eax,-1
+    je      falloaa
+    invoke  WriteFile, handle, codigo3, fincodigo-codigo3, addr cuantos, NULL
+
+    ;---------
+    ; salida del programa ( tanto si hubo errores como si no)
+    ;---------
+ falloaa:
+    invoke  CloseHandle,handle
+ fallo:
+    invoke  ExitProcess,eax
+ end inicio
+
+/***************************** fin del archivo *************************

@@ -1,0 +1,191 @@
+mag_asm — Pile, heap, heap, heap, hourraArticle 3
+
+Pile, heap, heap, heap, hourra
+
+Article 3
+
+eZine lover (@eZine)
+Published in 
+mag asm
+ · 1 year ago
+
+CHAPEAU
+
+Voilà un chapitre crucial portant sur la façon dont s'organise la mémoire. La pile (stack) et le tas (heap) désignent des régions mémoire très importantes au sein d'un programme. Leurs spécificités sont la base de nombreuses notions à venir.
+
+FIN CHAPEAU
+
+Le heap
+
+Le heap est la région mémoire dédiée à l'allocation dynamique de mémoire. Gérer dynamiquement la mémoire signifie que l'on peut allouer ou libérer des régions mémoire à volonté dans la limite des ressources disponibles.
+
+Le heap n'est pas souvent utilisé en assembleur car pour l'utiliser avec efficacité, il est nécessaire de disposer de moteurs d'allocation et de libération de la mémoire. Ces moteurs d'allocation sont simplement des fonctions telles malloc()/free() disponibles dans toute librairie C.
+
+Il ne sera pas question pour vous de recoder des fonctions de gestion de la mémoire en assembleur. Les algorithmes existant (les choix varient d'un système à un autre) sont optimisés et les recoder demande des notions de programmation bien précises (listes chaînées par exemple).
+
+En fait, en débutant, vous n'utiliserez jamais le heap, sauf si vous savez pourquoi vous devez le faire. Vous ferez essentiellement vos allocations mémoire sur la stack.
+
+La stack
+
+La stack est la région mémoire la plus utile d'un programme. Elle se situe constamment, quel que soit le système que vous utilisez, dans les adresses hautes de la mémoire. Depuis un programme utilisateur (et donc de votre point de vue), la mémoire est visible sous une forme linéaire. Partant de l'adresse 0x0 jusqu'à l'adresse 0xFFFFFFFF, ce sont plus de quatre gigas octets de mémoire qui semblent disponibles. Qui "semblent" car en réalité le système d'exploitation utilise des régions mémoire de cet ensemble, les rendant indisponibles. De même, les librairies chargées par l'application utilisent aussi des régions mémoire de cet espace virtuel.
+
+
+Un programme se moque de la localisation de la stack, il l'utilisera de façon aveugle là où on lui dira de le faire.
+
+Elle lui sert à empiler des données, comme les variables temporaires d'une sous-fonction, ou encore les adresses de retour d'une fonction. Notre but est de vous expliquer l'utilité de la stack dans le cadre du développement en assembleur.
+
+
+La stack va servir à votre code pour plusieurs choses:
+
+sauvegarder des valeurs numériques en mémoire (nombres, adresses) pour libérer des registres,
+sauvegarder des registres avant d'appeler une sous-fonction qui risque de les modifier,
+transmettre et récupérer des arguments dans une fonction,
+réserver des buffers (pour des copies de chaînes de caractères par exemple),
+appeler et revenir de fonctions.
+
+ILLUSTRATION: pile.jpg
+
+legende: la pile
+
+
+Lorsque vous utilisez la pile, vous empilez les données par le bas. Autrement dit, la pile croît vers les adresses basses. Faisons une métaphore.
+
+Imaginez une pile d'assiettes posées par terre. Maintenant, accrochez-la au plafond. Toute nouvelle assiette que vous rajouterez à cette pile sera ajoutée par le bas. Sous la pile, il n'y a rien que de l'air (une partie de l'espace mémoire virtuel est vide sous la stack), et le sol est la prochaine région mémoire utilisée. La pile ne s'étendra pas au-delà.
+
+La stack s'élargit donc vers le bas mais on la parcourt néanmoins comme toute autre région mémoire: des adresses basses vers les plus hautes.
+
+
+L'instruction qui permet de rajouter une assiette (une donnée) est "Push". L'instruction qui permet d'enlever une donnée est "Pop".
+
+Push prend un argument (un registre, si l'on veut mettre le contenu d'un registre sur la stack, ou une valeur immédiate, c'est-à-dire un nombre).
+
+Pop prend un registre comme argument (la valeur prise de la stack est transférée vers le registre).
+
+Notez que l'on n'empile et ne dépile que des données de deux ou quatre octets (word et double-words) à l'aide de Push/Pop.
+
+
+Revenons à notre plafond. Notre pile d'assiettes y est toujours accrochée, continuons le bricolage. Prenons une fourchette et attachons lui un fil. Accrochons, à côté de la pile d'assiettes, le fil pour que la fourchette pende au niveau du bas de la pile. Ses dents pointent le bas de la pile. Quand nous rajouterons une assiette, cette fourchette devra descendre pour continuer à pointer le bas de la pile. Et quand nous retirerons une assiette, la fourchette devra remonter d'un cran.
+
+
+Notre fourchette, c'est le registre ESP (Extended Stack Pointer) du processeur. ESP pointe toujours sur le bas de la pile. Lorsque vous faites Push/Pop, ESP est automatiquement incrémenté ou décrémenté de deux ou quatre octets. On peut modifier directement ESP mais jamais à la légère.
+
+Si l'on veut allouer 64 octets sur la pile (pour sauvegarder temporairement une signature numérique par exemple) on ne va pas faire 16 push et considérer que ESP pointe sur notre nouveau buffer. On peut directement le décrémenter de 64 octets (on utilisera toujours des multiples de 4 dans ce genre d'opération, pour des raisons inexplicables ici, mais vitales).
+
+Comme ESP contient une adresse qui pointe sur le bas de la stack, il suffit de soustraire 64 à ESP pour qu'il pointe 64 octets plus bas, et ainsi nous élargissons la stack de 64 octets. Nous avons alors 64 octets disponibles au dessus de ESP. N'oubliez jamais de libérer cet espace en additionnant 64 à ESP avant la fin de votre fonction ou il vous en coûtera un bug fatal.
+
+Prologue et épilogue: des notions fondamentales
+
+Lorsque vous appelez une fonction, vous utilisez "Call".
+
+Call va mettre l'adresse de la prochaine instruction qui le suit sur la pile (donc décrémenter ESP de quatre octets) et sauter sur l'adresse qui lui a été passée en paramètre (par valeur immédiate ou registre). L'exécution saute alors sur la nouvelle fonction.
+
+ESP pointe alors dans la stack sur l'adresse de retour de celle-ci, c'est-à-dire l'adresse où reprendra l'exécution après le retour de la fonction (rappelez-vous: juste après le call). Le retour de la fonction se fait par l'instruction "Ret". Ret prend la donnée (l'adresse) pointée par ESP, la dépile de la stack et saute l'exécution dessus (la valeur est mise dans le registre EIP). Il est donc important que ESP pointe sur une adresse de retour au moment du Ret ou le bug est assuré.
+
+Call/Ret, tout comme Push/Pop, modifient automatiquement le registre ESP. Si l'on doit passer des paramètres à une fonction, la méthode la plus courante consiste à empiler les arguments à l'aide de Push (uniquement des valeurs numériques ou des adresses) avant de faire le Call. Après le Call, les arguments seront ainsi quatre octets suivant l'adresse de retour sauvegardée pointée par ESP.
+
+
+Reprenons. Juste après le Call, au moment où l'exécution rentre dans la sous-fonction (dans le code source, Call prend en paramètre une adresse, très souvent le nom d'une fonction), ESP pointe sur l'adresse de retour. La stack est ensuite étendue aux besoins du développeur et, une fois arrivée à la fin de la fonction, ESP ne pointe plus du tout sur l'adresse de retour de la fonction. Autrement dit: "où est l'assiette sur laquelle on doit faire pointer la fourchette avant le retour de la fonction vu qu'on a empilé x assiettes ?". Il faut additionner à ESP le bon nombre d'octets réservés sur la stack pour qu'il revienne à sa valeur d'origine, celle qui pointe sur l'adresse de retour de la fonction. Fastidieux si l'on doit noter chaque allocation de mémoire sur la stack.
+
+La meilleure façon de procéder est de sauvegarder ESP lorsqu'on rentre dans la fonction et de restaurer sa sauvegarde à la fin de la fonction.
+
+La sauvegarde d'ESP s'effectue par le registre EBP. Le prologue d'une fonction consiste à sauvegarder EBP sur la pile (Push), à sauvegarder ensuite ESP dans EBP. L'épilogue d'une fonction restaure ESP par EBP, et rend à EBP sa valeur d'origine (Pop). Tout l'espace (stack frame) consommé sur la pile entre le prologue et l'épilogue est ainsi immédiatement libéré. Nous verrons plus tard comment réaliser un prologue et un épilogue en bonne et due forme.
+
+ILLUSTRATION: EBP-ESP.jpg
+
+légende: pop et push dans la pile
+
+ENCADRE
+
+Ce qu'il faut impérativement retenir et comprendre
+
+Ce que font Push/Pop,
+Le sens d'évolution de la stack,
+Le rôle d'ESP et d'EBP,
+Ce qu'est une adresse de retour et comment elle est sauvegardée.
+
+FIN ENCADRE
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+Xbox: Nouvelles limites d'exécutions sur la pile
+xbox
+@Dreamcast • 6 years ago
+d5_0x03_DNFWAH_cve-2015-8088-heap-overflow-analysis
+Do not fuck with a hacker
+@eZine • 7 years ago
+9 - Windows Heap Overflows using the Process Environment Block (PEB)
+open security
+@eZine • 3 years ago
+7A69 Issue 15 - Introduccion a los heap/bss overflow
+7A69
+@eZine • 3 years ago
+4x08 Bypass DEP on Heap
+phearless
+@eZine • 2 years ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 10 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 11 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 11 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 17 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

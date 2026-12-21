@@ -1,0 +1,207 @@
+JOURNAL: 2d3dfx
+TITULO: 2d Chapitre 5 - Charger une image graphique • Neperos
+URL: https://www.neperos.com/article/qotgkz81c9fe189d
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+int loadpcx(char *nomfich,unsigned long taille,char *image)
+ {
+    unsigned char data, nb_octets, palette[768];
+    unsigned long index = 0;
+    unsigned int   indexrle;
+    FILE *fichpcx;
+
+    if (!(fichpcx = fopen(nomfich, "rb"))) return 0;
+    fseek(fichpcx, -768, SEEK_END);
+    fread(&palette, 768, 1, fichpcx);
+    for (int coul=0;coul<=255;coul++)
+      setpal(coul,palette[coul*3]>>2,palette[coul*3+1]>>2,palette[coul*3+2]>>2);
+    fseek(fichpcx, 128, SEEK_SET);
+
+    do
+    {
+      fread(&data, 1, 1, fichpcx);
+      if ((data & 0xC0) == 0xC0)
+      {
+        nb_octets = (data & 0x3F);
+        fread(&data,1,1,fichpcx);
+        for (indexrle=1;indexrle<=nb_octets;indexrle++) image[index++]=data;
+      }
+      else image[index++] = data;
+    } while(index < taille);
+
+    fclose(fichpcx);
+    return 1;
+ }
+ Octets  Description                 Longeur
+
+ 0       Signature du format               1
+ 1       Version                           1
+ 2       Encodage                          1
+ 3       Bit par pixel                     1
+ 4       XMin, Ymin, XMax, YMax            8
+12       Résolution horizontale            2
+14       Résolution verticale              2
+16       Palette 16 couleurs(EGA)         48
+64       Réservé                           1
+65       Nombre de plans                   1
+66       Octets par lignes                 2
+68       1 = Couleur 2 = noir et blanc     2
+70       Réservé (0)                      58
+
+ int loadbmp(char *nomfich,int largeur,int hauteur,char *image)
+ {
+    unsigned char palette[256][4];
+    FILE *fichbmp;
+
+    if(!(fichbmp = fopen(nomfich, "rb"))) return 0;
+    fseek(fichbmp,54, SEEK_SET);
+    fread(&palette, 1024, 1, fichbmp);
+    for(int coul=0;coul<=255;coul++)
+      setpal(coul,palette[coul][2]>>2,palette[coul][1]>>2,palette[coul][0]>>2);
+
+    unsigned int offset = 64000;
+    for (int ligne=0;ligne<hauteur;ligne++)
+    {
+      fread (image+offset,largeur,1,fichbmp);
+      offset -= 320;
+    }
+    fclose (fichbmp);
+    return 1;
+ }
+
+//----------------------------------------------------------------------//
+// FICHIER : 2DCHAP5.CPP                                                //
+// AUTEUR : Shaun Dore                                                  //
+// DESCRIPTION : Charger une image .PCX et .BMP                         //
+// DATE DE MODIFICATION	: 19-03-98                                      //
+// COMPILATEUR : Borland Turbo C++ Real Mode 16-bit compiler            //
+// NOTES : Compiler avec modele memoire Compact                         //
+//----------------------------------------------------------------------//
+
+//----------------------------------------------------------------------//
+// Fichiers include                                                     //
+//----------------------------------------------------------------------//
+
+#include <mem.h>
+#include <conio.h>
+#include <stdio.h>
+
+//----------------------------------------------------------------------//
+// Variables globales                                                   //
+//----------------------------------------------------------------------//
+
+char *ecran  = (char *) (0xA0000000L);
+
+//----------------------------------------------------------------------//
+// setmode - Appelle le mode passer en parametre                        //
+//----------------------------------------------------------------------//
+void setmode(unsigned int mode)
+{
+  asm {
+	   MOV AX, mode
+	   INT 0x10
+      }
+}
+
+//----------------------------------------------------------------------//
+// setpal - Modifie la palette                                          //
+//----------------------------------------------------------------------//
+void setpal(unsigned char coul,unsigned char r,unsigned char g,unsigned char b)
+{
+   outp (0x03C8,coul);
+   outp (0x03C9,r);
+   outp (0x03C9,g);
+   outp (0x03C9,b);
+}
+
+//----------------------------------------------------------------------//
+// loadpcx - Charge en memoire un fichier .PCX                          //
+//----------------------------------------------------------------------//
+int loadpcx(char *nomfich,unsigned long taille,char *image)
+{
+  unsigned char data, nb_octets, palette[768];
+  unsigned long index = 0;
+  unsigned int  indexrle;
+  FILE *fichpcx;
+
+  if (!(fichpcx = fopen(nomfich, "rb"))) return 0;
+  fseek(fichpcx, -768, SEEK_END);
+  fread(&palette, 768, 1, fichpcx);
+  for (int coul=0;coul<=255;coul++)
+    setpal(coul,palette[coul*3]>>2,palette[coul*3+1]>>2,palette[coul*3+2]>>2);
+  fseek(fichpcx, 128, SEEK_SET);
+
+  do
+  {
+    fread(&data, 1, 1, fichpcx);
+    if ((data & 0xC0) == 0xC0)
+    {
+      nb_octets = (data & 0x3F);
+      fread(&data,1,1,fichpcx);
+      for (indexrle=1;indexrle<=nb_octets;indexrle++) image[index++]=data;
+    }
+    else image[index++] = data;
+  } while(index < taille);
+
+  fclose(fichpcx);
+  return 1;
+}
+
+
+//----------------------------------------------------------------------//
+// loadbmp - Charge en memoire un fichier .BMP                          //
+//----------------------------------------------------------------------//
+int loadbmp(char *nomfich,int largeur,int hauteur,char *image)
+{
+  unsigned char palette[256][4];
+  FILE *fichbmp;
+
+  if(!(fichbmp = fopen(nomfich, "rb"))) return 0;
+  fseek(fichbmp,54, SEEK_SET);
+  fread(&palette, 1024, 1, fichbmp);
+  for(int coul=0;coul<=255;coul++)
+    setpal(coul,palette[coul][2]>>2,palette[coul][1]>>2,palette[coul][0]>>2);
+
+  unsigned int offset = 64000;
+  for (int ligne=0;ligne<hauteur;ligne++)
+  {
+    fread (image+offset,largeur,1,fichbmp);
+    offset -= 320;
+  }
+  fclose (fichbmp);
+  return 1;
+}
+
+
+//----------------------------------------------------------------------//
+// Fonction MAIN                                                        //
+//----------------------------------------------------------------------//
+
+void main()
+{
+  char *fich1 = "babylon5.pcx";
+  char *fich2 = "nuages.bmp";
+  setmode(0x13);
+
+  if (!(loadpcx(fich1,64000L,ecran)))
+  {
+    setmode(0x03);
+    printf("ERREUR: incapable de charger %s!",fich1);
+    return;
+  }
+
+  getch();
+  memset(ecran,0,64000L);
+
+  if (!(loadbmp(fich2,320,200,ecran)))
+  {
+    setmode(0x03);
+    printf("ERREUR: incapable de charger %s!",fich2);
+    return;
+  }
+  getch();
+  setmode(0x03);
+  printf("Shaun Dore\ndores@videotron.ca\n http://pages.infinit.net/shaun ");
+}

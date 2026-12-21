@@ -1,0 +1,416 @@
+mag_asm — Trouver des bugs grâce à un GNU !Article 7
+
+Trouver des bugs grâce à un GNU !
+
+Article 7
+
+eZine lover (@eZine)
+Published in 
+mag asm
+ · 1 year ago
+
+CHAPEAU
+
+Quoi de plus difficile que de retrouver un bug dans un programme surtout si celui ci n'est pas ou mal commenté ? De nombreux outils sont disponibles sur le web mais peu ont toute la souplesse et les fonctionnalités de GDB.
+
+
+FIN CHAPEAU
+
+Introduction
+
+GDB est l'acronyme de Gnu DeBugger. C'est un debugger puissant dont l'interface est totalement en ligne de commande, c'est à dire avec une invite en texte. GDB est tellement apprécié qu'on le trouve aussi encapsulé dans des interfaces graphiques, comme XXGDB ou DDD. GDB est publié sous la licence GNU GPL et gratuit par effet de bord.
+
+Notre programme
+
+Pour pouvoir débugger un programme, il nous en faut un ;-)
+
+Ce n'est pas la peine de prendre compliqué, le but est de comprendre les fonctionnalités de GDB.
+
+#include <stdio.h> 
+
+int main(){ 
+
+char input[5]; 
+int i=0; 
+
+scanf("%s",input); 
+
+for(i=strlen(input);i>=0;i--) 
+   { printf("%c",input[i]);} 
+printf("\n"); 
+
+return 0; 
+}
+
+Vous devez, pour débugger ce programme, le compiler avec les options de débuggage, ceci pourra être fait en utilisant l'option -g :
+
+gcc monprog.c -g -o monprog 
+g++ monprog.cpp -g -o monprog
+
+Choisissez bien sur la ligne correspondante au langage utilisé, C ou C++.
+
+essayez ce programme, il faut entrer une chaîne de caractère et celle-ci est affichée à l'écran, à l'envers.
+
+GDB en détails
+
+maintenant que nous avons compilé notre programme, nous pouvons lancer le debugger.
+
+fasm@FaSm:~/HackingSchool$ gdb ./monprog 
+
+GNU gdb 6.4-debian 
+
+Copyright 2005 Free Software Foundation, Inc. 
+
+GDB is free software, covered by the GNU General Public License, and you are 
+
+welcome to change it and/or distribute copies of it under certain conditions. 
+
+Type "show copying" to see the conditions. 
+
+There is absolutely no warranty for GDB.  Type "show warranty" for details. 
+
+This GDB was configured as "i486-linux-gnu"...Using host libthread_db library "/lib/tls/i686/cmov/libthread_db.so.1". 
+
+ 
+(gdb)
+
+Vous obtenez maintenant un prompt gdb, vous êtes maintenant dans le debugger. Vous avez la possibilité d'utiliser 8 commandes principales:
+
+break, run, print, next, step, continue, display et where
+
+
+essayons de comprendre ces 8 commandes.
+
+La commande break
+
+Si vous souhaitez faire une pause à une ligne spéciale de votre programme, par exemple à la ligne 6 (int i=0).
+
+(gdb) break 6 
+
+Breakpoint 1 at 0x80483b5: file monprog.c, line 6. 
+
+(gdb)
+
+Il suffit donc de dire à gdb break 6 ce qui aura pour effet d'arrêter le programme à cette ligne lors de l'exécution.
+
+La commande run
+
+Comme vous vous en doutez, cette commande va permettre de lancer le programme. Celui ci va être normalement lancé (comme si vous etiez en dehors de gdb) et ce jusqu'à ce qu 'il rencontre un breakpoint (ligne 6 pour nous).
+
+(gdb) run 
+
+Starting program: /home/fasm/HackingSchool/monprog 
+
+ 
+Breakpoint 1, main () at monprog.c:6 
+
+6       int i=0; 
+
+(gdb)
+
+Vous pouvez remarquer que le programme est arrêté et que la ligne en face du breakpoint est rappelée.
+
+
+Si vous utilisez run de nouveau, gdb vous demande si vous voulez relancer le programme du début ou non.
+
+(gdb) run
+
+The program being debugged has been started already.
+
+Start it from the beginning? (y or n) n
+
+Program not restarted.
+
+(gdb)
+
+La commande print
+
+La commande print va vous permettre de voir les valeurs prises par les différentes variables de votre programme. cette commande demande un argument qui est le nom de la variable voulue.
+
+(gdb) print i 
+
+$1 = 0 
+
+(gdb)
+
+Nous voyons ici que la variable i à pour valeur 0.
+
+La commande Next and Step
+
+Ces deux commandes font en gros, la même chose, c'est à dire passer à l'instruction suivante. La seule différence est que la commande next va permettre d'entrer dans une fonction tandis que step va passer au « dessus » de la fonction.
+
+(gdb) step 
+
+8       scanf("%s",input); 
+
+(gdb) print i 
+
+$2 = 0 
+
+(gdb) next 
+
+test 
+
+10      for(i=strlen(input);i>=0;i--) 
+
+(gdb)
+
+Que s'est il passé ? step a permis de passer à l'instruction suivante, le scanf. Si maintenant je redemande de donner la valeur de i (print i), on voit que i vaut toujours 0.
+
+Si ensuite je demande next, on se retrouve avec le curseur clignotant en attente car en effet, nous avons demandé l'instruction suivante, le scanf a donc été exécuté et le programme attend que nous entrions une chaîne de caractère, ce que j'ai fait en entrant test.
+
+La commande continue
+
+La commande continue permet de continuer le programme après le breakpoint, ce que nous pouvons faire maintenant.
+
+(gdb) continue
+
+Continuing.
+
+tset
+
+Program exited normally.
+
+(gdb)
+
+vous pouvez donc remarquer que le programme se termine normalement et vous pouvez voir le mot tset apparaître ce qui est bien le mot test à l'envers.
+
+La commande Display
+
+la commande display va permettre de voir le contenu d'une variable à chaque étape du programme. retirons d'abors notre breakpoint, ajoutons en un à la ligne 11 ( devant { printf("%c",input[i]);} ) et regardons ce qui se passe.
+
+(gdb) del break 1 
+
+(gdb) break 11 
+
+Breakpoint 2 at 0x80483f1: file monprog.c, line 11. 
+
+(gdb) run 
+
+Starting program: /home/fasm/HackingSchool/monprog 
+
+test 
+
+ 
+Breakpoint 2, main () at monprog.c:11 
+
+11      { printf("%c",input[i]);} 
+
+(gdb) display input[i] 
+
+1: input[i] = 0 '\0' 
+
+(gdb) next 
+
+10      for(i=strlen(input);i>=0;i--) 
+
+1: input[i] = 0 '\0' 
+
+(gdb) next 
+
+ 
+Breakpoint 2, main () at monprog.c:11 
+
+11      { printf("%c",input[i]);} 
+
+1: input[i] = 116 't' 
+
+(gdb) next 
+
+10      for(i=strlen(input);i>=0;i--) 
+
+1: input[i] = 116 't' 
+
+(gdb) next 
+
+ 
+Breakpoint 2, main () at monprog.c:11 
+
+11      { printf("%c",input[i]);} 
+
+1: input[i] = 115 's' 
+
+(gdb) next 
+
+10      for(i=strlen(input);i>=0;i--) 
+
+1: input[i] = 115 's' 
+
+(gdb) next 
+
+ 
+Breakpoint 2, main () at monprog.c:11 
+
+11      { printf("%c",input[i]);} 
+
+1: input[i] = 101 'e' 
+
+...
+
+Vous pouvez voir que chaque lettre de votre mot entré (test) se retrouve dans input[i].
+
+La commande Where
+
+Cette commande va nous permettre de retrouver l'endroit ou un programme va planter. Lancez le programme et comme chaîne de caractère, entrez 20 « A » par exemple.
+
+(gdb) run 
+
+Starting program: /home/fasm/HackingSchool/monprog 
+
+AAAAAAAAAAAAAAAAAAAA
+
+Program received signal SIGSEGV, Segmentation fault.
+
+0x41414141 in ?? () 
+
+(gdb)
+
+Vous voyez que le programme s'arrête en vous indiquant que le programme s'est planté.
+
+Tapez maintenant where:
+
+(gdb) where 
+
+#0  0x00414141 in ?? () 
+
+#1  0x00000001 in ?? () 
+
+#2  0xbff75124 in ?? () 
+
+#3  0xbff7512c in ?? () 
+
+#4  0xb7f6bbf6 in _dl_rtld_di_serinfo () from /lib/ld-linux.so.2 
+
+Previous frame inner to this frame (corrupt stack?) 
+
+(gdb)
+
+Vous pouvez utiliser la commande up pour remonter dans la pile:
+
+(gdb) up 
+
+#1  0x00000001 in ?? () 
+
+(gdb) up 
+
+#2  0xbff75124 in ?? () 
+
+(gdb) up 
+
+#3  0xbff7512c in ?? () 
+
+(gdb) up 
+
+#4  0xb7f6bbf6 in _dl_rtld_di_serinfo () from /lib/ld-linux.so.2 
+
+(gdb) up 
+
+Initial frame selected; you cannot go up.
+
+On quitte donc le programme gdb en marquant quit
+
+CONCLUSION
+
+Vous avez maintenant les bases pour commencer à utiliser gdb. Nous verrons dans d'autres articles comment utiliser gdb pour les buffer overflow (les connaisseurs ont déjà remarqué les prémices d'un bof dans cet article ;-) ).
+
+je vous recommande ce site si vous voulez connaître toutes les subtilités de gdb: http://www.delorie.com/gnu/docs/gdb/gdb_toc.html#SEC_Contents alors, bon debbugages ...
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+Beef13 e-mag 01 14 Liste des resources des emags frintl
+Beef13 emag
+@eZine • 6 years ago
+01 - Stack Buffer Overflow on GNU (assembler) 2.14 and previous, for Linux
+Advisory
+@eZine • 4 years ago
+3 GnuPG (GNU Privacy Guard)
+FIH EziNe
+@eZine • 3 years ago
+How to Install Debian GNU/Linux on your Xbox
+xbox
+@xbox • 2 years ago
+How To: Reporting Bugs Using Launchpad
+Full Circle Magazine
+@eZine • 3 years ago
+11 - Bugs y Como explotarlos
+NovaHack Zine
+@eZine • 3 years ago
+7 - Further advances in to exploiting vulnerable format string bugs
+open security
+@eZine • 3 years ago
+Win98 Bugs
+Death Knights
+@eZine • 4 years ago
+Famicom: Happy Birthday Bugs Bunny
+famicom carts
+@Nintendo • 5 years ago
+The Bugs Bunny 's drawing evolution 1930-2010
+Ordinaria leggerezza
+@AniphaeS • 4 years ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 10 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 11 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 11 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 17 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

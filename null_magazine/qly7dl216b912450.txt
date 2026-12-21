@@ -1,0 +1,247 @@
+null_magazine — NULL mag Issue 05 25 Torrentz part 2
+
+NULL mag Issue 05 25 Torrentz part 2
+eZine lover (@eZine)
+Published in 
+null magazine
+ · 5 years ago
+
+  
+
+        __  _                        __ _                           _  __ 
+  ______\ \_\\_______________________\///__________________________//_/ /______ 
+  \___\                                                                   /___/ 
+   | .__                                 __                                  | 
+   | |                   ___  __________/  |________                         | 
+   |                     \  \/  / ____/\   __\_  __ \                        | 
+   ;                      >    < <_|  | |  |  |  | \/                        ; 
+   :                     /__/\_ \__   | |__|  |__|                           : 
+   .                           \/  |__|                                      . 
+   .                                                                         . 
+   :           H/Q Another Droid BBS - andr01d.zapto.org:9999                : 
+   ;                                                                         ; 
+   + --- --  -   .     -        ---    ---    ---        -     .    - -- --- + 
+   :                                                                         : 
+   |                             torrentz part ii                            | 
+   :                                                                         : 
+   ` --- --  -   .     -        ---    ---    ---        -     .    - -- --- ' 
+   
+    In the previous issue i posted a script for downloading torrent files  
+    to a BBS. I made some additions to that so, i am posting it here to be  
+    available for others too. 
+   
+    The new stuff is that we delete torrent files that are older than a  
+    specific amount of days ex: 7. This way, we only keep "fresh"  
+    torrents, which have more seeders, as we only get the top100 of them. 
+     
+    Also we add some info for the torrent, like seeders, leechers and file  
+    size. To accomplish that, i used this trick. I placed each torrent  
+    file into an archive and created a file_id.diz that contains the info.  
+    This way, in any bbs system, the torrent will display also the  
+    file_id.diz and the user will have some idea of the original file  
+    size, seeders etc. 
+     
+    We could also add the description of the torrent, from TPB, but i  
+    tried with mixed results. The site uses UTF8 encoding, but many BBSes  
+    use CP437. A conversion from UTF8 to CP437 is not always succesfull,  
+    so i got some weird results, that made the bbs server to kick the  
+    users who viewed those files. If you use a UTF8 system, perhaps it  
+    will work for you.  
+
+=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=     
+#!/bin/bash 
+
+#Use a valid address. Check https://piratebay-proxylist.se/ for new ones. 
+prt="https://unblocktheship.org" 
+
+#Check https://unblocktheship.org/top to get area numbers 
+areas=$'201\n205\n101\n301\n306' 
+
+#Edit this to your torrents root folder. 
+root="/home/$(whoami)/mystic/files/torrentz" 
+
+echo "Deleting Files older than 7 days..." 
+find /home/pi/mystic/files/torrentz/ -type f -mtime +7 -name '*.zip' \ 
+-execdir rm -- '{}' \; 
+
+while read -r area; do 
+    mkdir -p $root/$area 
+    sleep 2s 
+    echo "Getting Area: $area" 
+    curl -s $prt/top/$area > /tmp/tmp.htm 
+     
+    #iconv -f utf8 -t cp437 /tmp/tmp.htm > /tmp/tmp2.htm 
+    #rm /tmp/tmp.htm 
+    #mv /tmp/tmp2.htm /tmp/tmp.htm 
+     
+    page="$(cat /tmp/tmp.htm)" 
+    links="$(cat /tmp/tmp.htm | grep "<div class=\"detName\">" | sed \ 
+    's/^<.*<a href="//g' | sed 's/" class=.*>$//g' | tail -n100)" 
+     
+    while read -r line; do 
+        #title="$(echo $line | cut -d '/' -f 4)" 
+        title="$(echo $line | cut -d '/' -f 4 | sed 's/%5//g' | sed 's/\./_/g' \ 
+        | sed 's/)//g' | sed 's/(/_/g' | sed 's/__/_/g')" 
+         
+        echo "Checking: $title" 
+        if [ ! -f "$root/$area/$title.zip" ]; then 
+          echo "Getting page: $title" 
+          curl -s $prt$line > /tmp/tor.htm 
+          #iconv -f utf8 -t cp437 /tmp/tor.htm > /tmp/torr.htm 
+          #rm /tmp/tor.htm 
+          #mv /tmp/torr.htm /tmp/tor.htm 
+          cat /tmp/tor.htm | grep "href\=\"magnet" -m 1 | sed -e \ 
+          's/.*href\=\"\(.*\)" title.*/\1/' > "/tmp/$title.magnet" 
+           
+          #size 
+          tsize="$(cat /tmp/tor.htm | grep "<dt>Size:</dt>" -A 1 | tail -n1 \ 
+          | sed 's/.*<dd>\(.*\).*<\/dd>/\1/')" 
+          #files 
+          tfiles="$(cat /tmp/tor.htm | grep "<dt>Files:</dt>" -A 1 | tail -n1 \ 
+          | sed 's/.*false;">\(.*\).*<\/dd>/\1/' | cut -d "<" -f1)" 
+          #uploaded 
+          tuploaded="$(cat /tmp/tor.htm | grep "<dt>Uploaded:</dt>" -A 1 | \ 
+          tail -n1 | sed 's/.*<dd>\(.*\).*<\/dd>/\1/')" 
+          #seeders/leechers 
+          tseed="$(cat /tmp/tor.htm | grep "<dt>Seeders:</dt>" -A 1 | tail \ 
+          -n1 | sed 's/.*<dd>\(.*\).*<\/dd>/\1/')" 
+          tleech="$(cat /tmp/tor.htm | grep "<dt>Leechers:</dt>" -A 1 | tail \ 
+          -n1 | sed 's/.*<dd>\(.*\).*<\/dd>/\1/')" 
+           
+          echo "Files    : $tfiles " > /tmp/file_id.diz 
+          echo "Size     : $tsize" >> /tmp/file_id.diz 
+          echo "Uploaded : $tuploaded" >> /tmp/file_id.diz 
+          echo "Seeders  : $tseed" >> /tmp/file_id.diz 
+          echo "Leechers : $tleech" >> /tmp/file_id.diz 
+          echo "-------------------------------" >> /tmp/file_id.diz 
+           
+          zip -j "$root/$area/$title.zip" /tmp/*.magnet /tmp/file_id.diz 
+          sleep 3s 
+          rm /tmp/file_id.diz 
+          rm /tmp/*.magnet 
+        fi 
+    done <<< "$links" 
+done <<< "$areas" 
+
+cd "/home/$(whoami)/mystic/" 
+./mutil massupload.ini 
+=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=     
+  
+
+   + --- --  -   .     -        ---    ---    ---        -     .    - -- --- ' 
+         _____         _   _              ____          _   _  
+        |  _  |___ ___| |_| |_ ___ ___   |    \ ___ ___|_|_| |        8888 
+        |     |   | . |  _|   | -_|  _|  |  |  |  _| . | | . |     8 888888 8 
+        |__|__|_|_|___|_| |_|_|___|_|    |____/|_| |___|_|___|     8888888888 
+                                                                   8888888888 
+                DoNt Be aNoTHeR DrOiD fOR tHe SySteM               88 8888 88 
+                                                                   8888888888 
+ /: HaM RaDiO   /: ANSi ARt!     /: MySTiC MoDS   /: DooRS         '88||||88' 
+ /: NeWS        /: WeATheR       /: FiLEs         /: SPooKNet       ''8888"' 
+ /: GaMeS       /: TeXtFiLeS     /: PrEPardNeSS   /: FsxNet            88 
+ /: TuTors      /: bOOkS/PdFs    /: SuRVaViLiSM   /: ArakNet    8 8 88888888888 
+                                                              888 8888][][][888 
+   TeLNeT : andr01d.zapto.org:9999 [UTC 11:00 - 20:00]          8 888888##88888 
+   SySoP  : xqtr                   eMAiL: xqtr@gmx.com          8 8888.####.888 
+   DoNaTe : https://paypal.me/xqtr                              8 8888##88##888 
+
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+NULL mag Issue 07 18 Top torrentz
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 08 13 Top torrentz
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 02 08 Old emags and NULL mag...
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 07 22 Null logo
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 07 23 Null logo 2
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 08 30 Null logo
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 02 03 About the mag
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 05 12 Explaining ansi removal from the mag
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 05 03 About the mag
+null magazine
+@eZine • 5 years ago
+NULL mag Issue 03 03 About the mag
+null magazine
+@eZine • 5 years ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 11 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 11 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 11 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 17 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

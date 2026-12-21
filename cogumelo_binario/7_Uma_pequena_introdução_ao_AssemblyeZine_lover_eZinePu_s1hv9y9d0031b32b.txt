@@ -1,0 +1,236 @@
+JOURNAL: cogumelo_binario
+TITULO: 7: Uma pequena introdução ao Assembly • Neperos
+URL: https://www.neperos.com/article/s1hv9y9d0031b32b
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+____
+        _.-'111 `"`--._
+    ,00010.  .01011,   ''-..
+  ,10101010  `111000. _ ____ ;
+ /_..__..-------- '''    __.'                                                          /
+ `-._       /""| _..-'''     ___  __   __             ___       __      __  .       __'  ___ .  __
+     "`-----\  `\           |    |  | | __ |  | |\/| |___ |    |  |    |__] | |\ | |__| |__/ | |  |
+             |   ;.-""--..  |___ |__| |__] |__| |  | |___ |___ |__|    |__] | | \| |  | |  \ | |__|
+             | ,10.  101. `.========================================  ==============================
+             `;1010  `0110  :                       1º Edição
+       .1""-.|`-._          ;
+      010 _.-|    +---+----'
+      `--'\` |    /  /                        ...:::binariae:fungus:::...
+ ~~~~~~~~~| /    |  |~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+          \|    /   |
+           `----`---'
+~info do material obrigatório
+
+language:Portuguese
+Autor: Frater_Loki | aka Luiz Vieira
+contato: luizwt@gmail.com
+Data: 20/11/2011
+Tipo: Paper
+Título: Uma pequena introdução ao Assembly
+---------------------------------------------------------------------------------
+| 					EDX					|
+---------------------------------------------------------------------------------
+|					|		    DX			|
+---------------------------------------------------------------------------------
+|					|	 DH	     |      DL		|
+---------------------------------------------------------------------------------
+instrucao destino, origem
+instrucao origem, destino
+segmento:offset(base, indexador, escala)
+[es:eax+ebx*4+100]
+%es:100(%eax, %ebx, 2)
+#OBJETIVO: Programa simples que executa um exit e retorna um código de status para o kernel Linux
+#
+#ENTRADA: nenhuma
+#
+#OUTPUT: retorna um status código de status, que pode ser visto executando no terminal o comando:
+#
+# echo $?
+#
+# após a execução do programa
+#
+#VARIÁVEIS:
+# %eax armazena o número da syscall
+# %ebx armazena o status retornado
+#
+
+.section .data
+
+.section .text
+
+.globl _start
+
+_start:
+
+movl $1, %eax 		# esta é a syscall do kernel Linux para sair de um programa
+movl $0, %ebx 		# este é o status que retornaremos para o SO.
+			# altere esse valor, e verá coisas diferentes ao executar o
+			# echo $?
+int $0x80 		# isso chama o kernel para executar a syscall 1
+# as exemplo1.s -o exemplo1.o
+# ld exemplo1.o -o exemplo1
+# ./exemplo1
+# echo $?
+#OBJETIVO: Ler uma string digitada pelo usuário
+#
+#ENTRADA: qualquer string que pode ser digitada
+#
+#OUTPUT: retorna o que foi digitado pelo usuário
+#
+#VARIÁVEIS:
+# string = armazena a string digitada
+# tam = armazena o tamanho da variável string
+#
+
+.section .data
+string: .string "Digite algo:\n"
+tam: .long . - string
+
+.section .text
+
+.globl _start
+
+_start:
+
+
+movl $4, %eax		# insere o valor 4, para a chamada da syscall write no EAX
+movl $1, %ebx		# passa o parâmetro da syscall 4 para que algo seja exibido
+leal string, %ecx	# carrega o endereço de memória do ECX e exibe o conteúdo de string
+movl tam, %edx		# armazena o valor de tam no EDX
+int $0x80
+
+movl %esp, %ecx 	# Salva o Stack Pointer em %ecx
+subl $10, %esp		# Reserva 10 bytes para o usuario digitar no stack
+movl $3, %eax 		# insere o valor da syscall read (3) no EAX, o que for escrito tbm será armazenado em EAX
+movl $9, %edx 		# Tamanho do que vai ser lido para EDX
+int $0x80
+
+movl %eax, %edx 	# Move o que foi digitado para EDX.
+movl $4, %eax		# syscall write
+movl $1, %ebx
+int $0x80
+
+movl $0x1, %eax
+movl $0x0, %ebx
+int $0x80
+# as leia.s -o leia.o
+# lf leia.o -o leia
+# ./leia
+#OBJETIVO: extrair no nome do fabricante do processador
+#
+#ENTRADA: nenhuma
+#
+#OUTPUT: nome do fabricante do processador
+#
+#VARIÁVEIS:
+# output = armazena o nome do fabricante
+#
+
+.section .data
+output:
+   .ascii "O ID do fabricante do processador e 'xxxxxxxxxxxx'\n"
+
+.section .text
+
+.globl _start
+_start:
+        nop
+        mov  $0, %eax
+        cpuid
+        movl $output, %edi
+        movl %ebx, 28(%edi)
+        movl %edx, 32(%edi)
+        movl %ecx, 36(%edi)
+        movl $4, %eax         # USAR SYSCALL 4 (WRITE) P/ IMPRIMIR NA TELA
+        movl $1, %ebx         # IMPRIMIR EM STDOUT (FD 1)
+        movl $output, %ecx    # ENDERECO INICIO DO TEXTO A SER IMPRESSO
+        movl $42, %edx        # COMPRIMENTO DO TEXTO A SER IMPRESSO
+        int  $0x80            # CHAMA SYSCALL DO LINUX
+
+        movl $1, %eax         # USAR SYSCALL 1 (EXIT) P/ FINALIZAR PROGRAMA
+        movl $0, %ebx         # SAIR COM ERROR CODE = 0
+        int  $0x80            # CHAMAR SYSCALL DO LINUX
+# as cpuid.s -o cpuid.o
+# ld cpuid.o -o cpuid
+# ./cpuid
+#OBJETIVO: escrever algo dentro de um arquivo txt
+#
+#ENTRADA: nenhuma
+#
+#OUTPUT: arquivo open.txt com uma frase de conteúdo
+#
+#VARIÁVEIS:
+# string1 = mensagem a ser exibida
+# string2 = o que será escrito dentro do arquivo
+# tam1	= tamanho de string1
+# tam2 = tamanho de string2
+# arq = path e nome do arquivo
+# perm = modo do arquivo, que estará como leitura/escrita
+#
+
+.section .data
+string1: .string "Criar um arquivo e inserir conteúdo \n"
+tam1: .long . - string1
+string2: .string "Cogumelo binário\n"
+tam2: .long . - string2
+arq: .string "/tmp/arquivo.txt"
+perm: .string "O_RDWR"
+
+.section .text
+
+.globl _start
+_start:
+
+movl $4, %eax		# syscall write
+movl $1, %ebx
+leal string1, %ecx
+movl tam1, %edx
+int $0x80
+
+movl $5, %eax 		# syscall open (5)
+movl $arq, %ebx 	# arquivo que será aberto
+movl $perm, %ecx 	# modo do arquivo
+movl $0, %edx 		# Permissão 0
+int $0x80
+
+movl %eax, %esi 	# Move o retorno da funcao open para ESI
+
+
+movl $4, %eax		# syscall write, para efetuar a escrita no arquivo
+movl %esi, %ebx 	# local de escrita, arquivo.txt
+leal string2, %ecx 	# escrita do conteúdo de string2 para dentro do arquivo
+movl tam2, %edx 	# O tamanho da variavel
+int $0x80
+
+
+movl $6, %eax		# syscall close (6)
+movl %esi, %ebx 	# Fecha o arquivo
+int $0x80
+
+movl $1, %eax
+movl $0, %ebx
+int $0x80
+           _____
+         .:     :.
+        (_________)
+     __     | |
+   .:  :.   | |
+  (______)  / /
+     ||    / /
+     ||   / / _
+   _ ||  | | (_)          ,
+  (_) \\010|  |         .;       _..--,
+   \\.0101010110.      ;':      '  ',,,\    .^.                      .^.     .^.
+   .0101011010101.     ;_;             '|_          ,'
+  .100101010101011.    |              .;;;;.,     ,':     .^.      '.   .^.
+                   ,;::;:::..      ..;;;;;;;;.. :_,'             .;'
+    .^.          .'     '':::;._.;;::::''''':;::;/'             .;:;
+                .          ':::::::;;'      ':::::          ...;:               .^.
+  .^.                         ':::'          /':::;      ..:::::;:..::::::::..      .^.
+          .^.          .^.       ;         ,'; ':::;;...;::;;;;' ';;.        .^.
+                            ,,,_/          ; ;   ';;:;::::'          '.
+   .^.                   ..'  ,'           ;'         ''\             '
+         .^.            '  '''     .^.    '              ;'.    .^.     .^.
+                                                         : :        .^.

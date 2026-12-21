@@ -1,0 +1,252 @@
+DDT_Magazine — DDT#1.2_F - Simplest way for get KERNEL32 base addresseZine lover (@eZine)Published in DDT Magazine · 1 year ago ÚÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ¿ ³ Simplest way for g
+
+DDT#1.2_F - Simplest way for get KERNEL32 base address
+eZine lover (@eZine)
+Published in 
+DDT Magazine
+ · 1 year ago
+
+ 
+ ÚÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ¿ 
+ ³ Simplest way for get KERNEL32 base address ³             Billy Belceb£/DDT 
+ ÀÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÙ 
+
+ Heh, you realized in this magazine that i love to write little and effective 
+ tutorials (besides huge beasts like my VWGs), and here you have one more. It 
+ is, under  my viempoint the simplest (in concept  and bytes) way for get the 
+ KERNEL32.DLL base address. I tested in my computer, on Win98 and WinNT4-SP3, 
+ and it worked as  good as  my import-table search routine. As always, and as 
+ all my knowledge, i owe  my idea to Super (perdon por  llamarte tanto, ya se 
+ ke soy un puto pesao ;). Ehrm... Ok, ok, i'm going :) 
+
+ As  you know, when we  execute an application, the  code  is "called" from a 
+ part of the code of KERNEL32 (i.e., is like KERNEL makes a CALL to our code) 
+ and, if  you remember, when a  call is made, the  return address  is  in the 
+ stack (that is, in  the memory  address  told  by ESP). Let's see  a practic 
+ example of this: 
+
+;ÄÄÄ[ CUT HERE ]ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ 
+
+        .586p                           ; Bah... simply for phun. 
+        .model  flat                    ; Hehehe i love 32 bit stuph ;) 
+
+        .data                           ; Some data (needed by TASM32/TLINK32) 
+
+        db      00h 
+
+        .code 
+
+ start: 
+        mov     eax,[esp]               ; Now EAX would be BFF8XXXXh (if w9X) 
+        ret                             ; Way for terminate process ;) 
+ end    start 
+
+;ÄÄÄ[ CUT HERE ]ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ 
+
+ Well, simple. We have in  EAX a value approximately  as BFF8XXXX (XXXX is an 
+ unimportant value, it's  put as this  because it's  not required  to know it 
+ exactly, don't annoy me with silly things like that ones ;). As Win32 platf- 
+ orms ussually round up to a page all, we can search for the beginning of any 
+ page, and as the KERNEL32 header  is just in the beginning of a page, we can 
+ check easily  for it. And  when we found  this PE header i am talking about, 
+ we know KERNEL32 base  address. Hrmm, as limit we could establish 50h pages. 
+ Hehe, don't worry. Some code follows ;) 
+
+;ÄÄÄ[ CUT HERE ]ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ 
+
+        .586p 
+        .model  flat 
+        .data 
+
+extrn   ExitProcess:PROC 
+
+                db      0 
+
+kernel          equ     0BFF70000h 
+imagebase       equ     000400000h 
+limit           equ     (50000h/1000h) 
+
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+ ; Unuseful and non-substance data :)                                       ; 
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+
+        .code 
+
+test: 
+        call    delta 
+delta: 
+        pop     ebp 
+        sub     ebp,offset delta 
+
+        mov     esi,[esp] 
+        and     esi,0FFFFF000h                  ; AND ESI,-1000 
+        call    GetK32 
+
+        push    00000000h 
+        call    ExitProcess 
+
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+ ; Ehrm, i consider you at least a normal ASM coder, so i consider you know ; 
+ ; that the first block of instructions is for get delta offset (well, not  ; 
+ ; needed in particular in this example, anyway i like to make this to be   ; 
+ ; as the likeness of virus code). Well, the second block is what is inte-  ; 
+ ; resting for us. We put in ESI the address from our application is called ; 
+ ; that is in the address shown by ESP (if we don't touch the stack after   ; 
+ ; program loading, of course). The second instruction, that AND, is for    ; 
+ ; get the beginning of the page from our code is being called. We call our ; 
+ ; routine, and after that we terminate process ;)                          ; 
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+
+GetK32: 
+
+__1:    cmp     byte ptr [ebp+K32_Limit],00h 
+        jz      WeFailed 
+
+        cmp     word ptr [esi],"ZM" 
+        jz      CheckPE 
+
+__2:    sub     esi,1000h 
+        dec     byte ptr [ebp+K32_Limit] 
+        jmp     __1 
+
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+ ; Firstly we check if we passed our limit (of 50h pages). After that we    ; 
+ ; check if in the beginning of the page (as it should be) is the MZ sign,  ; 
+ ; and if found we go for check for PE header. If not, we substract 1 page  ; 
+ ; (1000h bytes, 4096d bytes), we decrease the limit variable, and search   ; 
+ ; again...                                                                 ; 
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+
+CheckPE: 
+        mov     edi,[esi+3Ch] 
+        add     edi,esi 
+        cmp     dword ptr [edi],"EP" 
+        jz      WeGotK32 
+        jmp     __2 
+WeFailed: 
+        stc 
+WeGotK32: 
+        xchg    eax,esi 
+        ret 
+
+K32_Limit       dw      limit 
+
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+ ; We get the value from offset 3Ch from MZ header (handles the address RVA ; 
+ ; of where begins the PE header), we normalize this value with the address ; 
+ ; of the page, and if the memory address marked by this offset is the PE   ; 
+ ; mark, we assume that we found that... and indeed we did!) ;)             ; 
+ ;-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú-ú; 
+
+end     test 
+;ÄÄÄ[ CUT HERE ]ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ 
+
+ A recommendation: i tested  it and it didn't gave me  any kind of problem in 
+ Win98 and WinNT4 with SP3, anyway, as i don't know what  could happen every- 
+ where, i recommend  you to use  SEH in  order to  avoid possible Page Faults 
+ (and their correpsondent blue screen). 
+
+ I won't waste more my time in this silly tutorial. See ya. 
+
+ Billy Belceb£, 
+ mass killer and ass kicker.
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+2005 June 12: Steve Jobs Stanford commencement address
+AllSteveJobsVideos
+@SteveJobs • 6 years ago
+VXTASY #1.213 Replacing Kernel32.dll
+VXTASY
+@eZine • 1 year ago
+Atari Falcons xbios-rutiner fôr DSP:N
+atari
+@atari • 6 years ago
+Joystick Interface för 4 joystickar
+atari
+@atari • 6 years ago
+Liten nybôrjarassemblerskola fôr atari st/ste
+atari
+@PS_2 • 5 years ago
+DDT#1.1_1 - Introduction to DDT
+DDT Magazine
+@eZine • 1 year ago
+BASE PER SORBETTI DI FRUTTA
+GELATI SORBETTI DESSERT
+@Adelaide • 4 months ago
+BASE PER GELATI AL CIOCCOLATO
+GELATI SORBETTI DESSERT
+@Adelaide • 4 months ago
+UFO321 Radio Astronomer Picks Up SOS From Alien Moon Base!
+ufoBBS
+@eZine • 11 months ago
+BASE PER GELATI ALLA CREMA
+GELATI SORBETTI DESSERT
+@Adelaide • 4 months ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 8 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 9 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 9 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 15 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

@@ -1,0 +1,103 @@
+JOURNAL: BosoKernel
+TITULO: 5. Passer d'un noyau en assembleur a un noyau en C • Neperos
+URL: https://www.neperos.com/article/szzrrsba1040daca
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+#define RAMSCREEN 0xB8000	/* debut de la memoire video */
+#define SIZESCREEN 0xFA0 	/* 4000, nombres d'octets d'une page texte */
+#define SCREENLIM 0xB8FA0
+
+char kX = 0;	/* position en X du curseur */
+char kY = 10;	/* position en Y du curseur */
+char kattr = 0x07;
+
+/* nline = nombre de lignes a scroller (de 0 a 25) */
+void scrollup (unsigned int nline)
+{
+	unsigned char* video, *tmp;
+
+	for(video=(unsigned char*)RAMSCREEN ; video<(unsigned char*)SCREENLIM ; video++){
+			tmp = (unsigned char*) (video+nline*160);
+
+			if(tmp<(unsigned char*)SCREENLIM)
+				*video = *tmp;
+			else
+				*video = 0;
+	}
+
+	kY-=nline;
+	if(kY<0)
+		kY=0;
+}
+
+void print (char* string)
+{
+	char* ptr;		/* pointeur sur la chaine de caractere */
+	unsigned char* video;
+	ptr = string;
+
+	while(*ptr!=0){	/* tant que le caractere est different de 0x0 */
+		if(*ptr==10){	/* CR-NL */
+			kX=0;
+			kY++;
+		}
+		else{
+			video = (unsigned char*) (RAMSCREEN+2*kX+160*kY);
+			*video = *ptr;
+			*(video+1) = kattr;
+
+			kX++;
+			if(kX>79){
+				kX = 0;
+				kY++;
+			}
+		}
+		ptr++;
+		if(kY>24)
+			scrollup(kY-24);
+	}
+}
+[BITS 32]
+
+EXTERN scrollup, print
+GLOBAL _start
+
+_start:
+
+	mov eax, msg
+	push eax
+	call print
+	pop eax
+
+	mov eax, msg2
+	push eax
+	call print
+	pop eax
+
+	mov eax,2
+	push eax
+	call scrollup
+
+end:
+	jmp end
+
+msg db 'un premier message',10,0
+msg2 db 'un deuxieme message',10,0
+extern void scrollup (unsigned int);
+extern void print (char*);
+
+int main();
+
+void _start(void) {
+	main();
+}
+
+int main(void) {
+	print("un message\n");
+	print("un autre message\n");
+	scrollup(2);
+	while(1);
+}
+$ ld --oformat binary -Ttext 1000 kernel.o aff.o -o kernel

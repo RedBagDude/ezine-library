@@ -1,0 +1,69 @@
+JOURNAL: BosoKernel
+TITULO: 8. Gerer les interruptions (2): la mise en oeuvre • Neperos
+URL: https://www.neperos.com/article/szzud9b2c3758e65
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+#define cli             asm("cli"::)
+#define sti             asm("sti"::)
+#define outb(port,value) \
+	asm volatile ("outb %%al,%%dx" \
+	: \
+	:"d" (port), "a" (value));
+
+#define outbp(port,value) \
+	asm volatile ("outb %%al,%%dx; jmp 1f; 1:" \
+	: \
+	:"d" (port), "a" (value));
+
+#define inb(port) ({    \
+	unsigned char _v;       \
+	asm volatile ("inb %%dx,%%al" \
+	: "=a" (_v) \
+	: "d" (port)); \
+	_v; })
+#define IDTBASE 0      /* addr. physique ou doit resider la gdt */
+#define IDTSIZE 256    /* nombre max. de descripteurs dans la table */
+#define INTGATE 0x8E00  /* utilise pour gerer les interruptions */
+#define TRAPGATE 0x8F00 /* utilise pour faire des appels systemes */
+#define TASKGATE 0x8500 /* utilise pour commuter des taches */
+/* descripteur de segment */
+typedef struct idtdesc {
+        u16 offset0_15;
+        u16 select;
+        u16 type;
+        u16 offset16_31;
+} idtdesc  __attribute__ ((packed));
+/* registre IDTR */
+struct idtr {
+        u16 limite;
+        u32 base;
+}  __attribute__ ((packed));
+
+struct idtr kidtr;
+/* table de IDT */
+idtdesc kidt[IDTSIZE] = {0, 0, 0, 0, 0, 0, 0};
+
+/* pointeur sur un descripteur libre dans la IDT */
+unsigned int kidtptr = 0;
+/*
+ * Cette fonction initialise la IDT apres que le kernel soit charge
+ * en memoire.
+ */
+void init_idt(void) {
+        idtdesc desc;
+        int i;
+
+        /* initialisation des descripteurs systeme */
+        for(i=0;i<IDTSIZE;i++) {
+                init_idt_desc(default_int, 0x08, INTGATE, &desc;);
+                add_idt_desc(desc);
+        }
+	/* initialisation de la structure pour IDTR */
+	kidtr.limite = IDTSIZE*8;
+	kidtr.base = IDTBASE;
+	/* recopie de la IDT a son adresse */
+	memcopy(kidt, kidtr.base, kidtr.limite);
+	/* chargement du registre IDTR */
+	asm("lidtl (kidtr)");

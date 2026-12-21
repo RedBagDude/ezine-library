@@ -1,0 +1,260 @@
+JOURNAL: 7A69
+TITULO: 7A69 Issue 15 - Evadiendo la deteccion de OS por fingerprint • Neperos
+URL: https://www.neperos.com/article/ry1yjne6e1b648ec
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+|-----------------------------------------------------------------------------|
+  [ 7a69#15 ]                                                  [ 23-11-2003 ]
+ \                                                                           /
+  \-------------------------------------------------------------------------/
+   { 4 - Evadiendo la deteccion de OS por fingerprint             }{ tomac }
+   |-----------------------------------------------------------------------|
+        /* Comentario sobre el SO. Sí, queremos ser una consola Sega Dreamcast */
+        Fingerprint Sega Dreamcast
+
+        /* Predicibilidad del ISN; TD: dependiente del tiempo */
+        TSeq(Class=TD%gcd=<780%SI=<14)
+
+        /* Resultado del Test 1: paquete SYN con algunas opciones a un puerto abierto. Obtenemos
+        un SYN+ACK, reconocimiento seq +1, tamaño de ventanta 0x1d4c, bit no fragmentar
+        no activado, y sólo el MSS devuelto */
+        T1(DF=N%W=1D4C%ACK=S++%Flags=AS%Ops=M)
+
+        /* Resultado del Test 2: paquete Null con
+        algunas opciones a un puerto abierto. Obtenemos un ACK+RST, reconocimiento seq,
+        tamaño de ventana 0x0, bit no fragmentar no activado */
+        T2(Resp=Y%DF=N%W=0%ACK=S%Flags=AR%Ops=)
+
+        /* Resultado del Test 3: SYN, FIN, URG, PSH con opciones a un puerto abierto.
+        Obtenemos un SYN+ACK, reconocimiento seq +1, tamaño de ventana 0x1d4c, el
+        bit no fragmentar no activado, y sólo devuelve el MSS */
+        T3(Resp=Y%DF=N%W=1D4C%ACK=S++%Flags=AS%Ops=M)
+
+        /* Resultado del Test 4: paquete ACK a un puerto abierto. Obtenemos un RST,
+        reconocimiento seq, tamaño de ventana 0x0, bit de no fragmentar no activado */
+        T4(DF=N%W=0%ACK=S%Flags=R%Ops=)
+
+        /* Resultado del Test 5: paquete SYN con opciones a un puerto cerrado. Obtenemos
+        un ACK+RST, reconocimiento seq, tamaño de ventana 0x0, bit de no fragmentar no
+        activado */
+        T5(DF=N%W=0%ACK=S%Flags=AR%Ops=)
+
+        /* Resultado del Test 6: ACK con opciones a un puerto cerrado. Obtenemos un RST,
+        reconocimiento seq, tamaño de ventana 0x0, bit no fragmentar no activado */
+        T6(DF=N%W=0%ACK=S%Flags=R%Ops=)
+
+        /* Resultado del Test 7: FIN, PSH, URG con opciones a un puerto cerrado. Obtenemos
+        un ACK+RST, reconocimiento seq+1, tamaño de ventana 0x0, bit no fragmentar no
+        activado */
+        T7(DF=N%W=0%ACK=S++%Flags=AR%Ops=)
+
+        /* Resultado de Port unreachable. No hay respuesta */
+        PU(Resp=N)
+           # nmap (V. 3.10ALPHA4) scan initiated Wed Feb 19 20:26:52 2003 as: nmap -sS -O -oN nmap1.log 192.168.0.19
+           Interesting ports on 192.168.0.19:
+           (The 1597 ports scanned but not shown below are in state: closed)
+           Port       State       Service
+           22/tcp     open        ssh
+           25/tcp     open        smtp
+           80/tcp     open        http
+           143/tcp    open        imap2
+           Remote operating system guess: Linux Kernel 2.4.0 - 2.5.20
+           Uptime 106.832 days (since Tue Nov  5 00:29:33 2002)
+           # Nmap run completed at Wed Feb 19 20:26:58 2003 -- 1 IP address (1 host up) scanned in 7.957 seconds
+           voodoo:~/ippersonality-20020819-2.4.19/samples#/usr/local/sbin/iptables -t mangle -A PREROUTING -s 192.168.0.50 -d192.168.0.19 -j PERS --tweak dst --local --conf dreamcast.confi
+           voodoo:~/ippersonality-20020819-2.4.19/samples#/usr/local/sbin/iptables -t mangle -A OUTPUT -s 192.168.0.19 -d192.168.0.50 -j PERS --tweak src --local --conf dreamcast.conf
+           voodoo:~/ippersonality-20020819-2.4.19/samples#/usr/local/sbin/iptables -L -t mangle
+           Chain PREROUTING (policy ACCEPT)
+           target     prot opt source            destination
+           PERS       all      192.168.0.50      192.168.0.19   tweak:dst local id:Dreamcast
+           Chain INPUT (policy ACCEPT)
+           target     prot opt source            destination
+           Chain FORWARD (policy ACCEPT)
+           target     prot opt source            destination
+           Chain OUTPUT (policy ACCEPT)
+           target     prot opt source            destination
+           PERS       all      192.168.0.19      192.168.0.50   tweak:src local id:Dreamcast
+           Chain POSTROUTING (policy ACCEPT)
+           target     prot opt source            destination
+           # nmap (V. 3.10ALPHA4) scan initiated Wed Feb 19 21:49:18 2003 as: nmap -sS -O -oN nmap2.log 192.168.0.19
+           Interesting ports on 192.168.0.19:
+           (The 1597 ports scanned but not shown below are in state: closed)
+           Port       State       Service
+           22/tcp     open        ssh
+           25/tcp     open        smtp
+           80/tcp     open        http
+           143/tcp    open        imap2
+           Remote operating system guess: Sega Dreamcast
+           # Nmap run completed at Wed Feb 19 21:49:23 2003 -- 1 IP address (1 host up) scanned in 5.886 seconds
+           /* Nuestra nueva identificación de SO */
+           id "Dreamcast";
+
+           /* sólo los paquetes que entran serán cambiados pero el tamaño de ventana TCP no será cambiado */
+           tcp {
+             incoming yes;
+             outgoing no;
+             max-window 32768;
+           }
+
+           /* Necesitamos emular el generador de ISN de la Dreamcast que es dependiente del tiempo; esto lo
+           podemos hacer usando el generador fixed-inc y un pequeño incremento */
+           tcp_isn {
+             type fixed-inc 2;
+             initial-value random;
+           }
+
+           tcp_options {
+             keep-unknown yes;
+             keep-unused no;
+             isolated-packets yes;
+             code { copy(mss); }
+           }
+
+           /* ahora podemos seguir la firma de la Dreamcast y comportarnos como ella */
+           tcp_decoy {
+             code {
+               if (option(mss)) { /* nmap tiene mss en todos sus paquetes */
+                 set(df, 0);
+                 if (listen) {
+                   if (flags(syn&ece)) { /* nmap test 1 */
+                     set(win, 0x1D4C);
+                     set(ack, this + 1);
+                     set(flags, ack|syn);
+                     insert(mss, this+1);
+                     reply;
+                   }
+                   if (flags(null)) { /* nmap test 2 */
+                     set(win, 0);
+                     set(ack, this);
+                     set(flags, ack|rst);
+                     reply;
+                   }
+                   if (flags(syn&fin&urg&push)) { /* nmap test 3 */
+                     set(win, 0x1D4C);
+                     set(ack, this + 1);
+                     set(flags, ack|syn);
+                     insert(mss, this+1);
+                     reply;
+                   }
+                   if (ack(0) && flags(ack) && !flags(syn|push|urg|rst)) { /* nmap test 4 */
+                     set(win, 0);
+                     set(ack, this);
+                     set(flags, rst);
+                     reply;
+                   }
+                 } else {
+                   set(win, 0);
+                   if (flags(syn) && !flags(ack)) { /* nmap test 5 */
+                     set(ack, this);
+                     set(flags, ack|rst);
+                     reply;
+                   }
+                   if (ack(0) && flags(ack) && !flags(syn|push|urg|rst)) { /* nmap test 6 */
+                     set(ack, this);
+                     set(flags, rst);
+                     reply;
+                   }
+                   if (flags(fin&push&urg)) { /* nmap test 7 */
+                     set(ack, this + 1);
+                     set(flags, ack|rst);
+                     reply;
+                   }
+                 }
+               }
+             }
+           }
+
+           /* No respondemos con ICMP a conexiones a puertos UDP cerrados */
+           udp_unreach {
+             reply no;
+             df no;
+             max-len 56;
+             tos 0;
+
+             mangle-original {
+               ip-len 32;
+               ip-id same;
+               ip-csum zero;
+               udp-len 308;
+               udp-csum same;
+               udp-data same;
+             }
+           }
+           echo 0 > /proc/sys/net/ipv4/tcp_ignore_ack
+           echo 0 > /proc/sys/net/ipv4/tcp_ignore_bogus
+           echo 0 > /proc/sys/net/ipv4/tcp_ignore_synfin
+        voodoo:~#iplog -o -L -z -i eth0
+        Feb 20 13:20:54 TCP: SYN scan detected [ports 10082,1430,770,815,440,86,848,797,560,5998,...] from 192.168.0.50 [port 49047]
+        Feb 20 13:20:56 TCP: Bogus TCP flags set by 192.168.0.50:49054 (dest port 22)
+        Feb 20 13:20:56 UDP: dgram to port 1 from 192.168.0.50:49047 (300 data bytes)
+        Feb 20 13:20:56 ICMP: 192.168.0.50: port is unreachable to (udp: dest port 1, source port 49047)
+        Feb 20 13:20:58 UDP: dgram to port 1 from 192.168.0.50:49047 (300 data bytes)
+        Feb 20 13:20:58 ICMP: 192.168.0.50: port is unreachable to (udp: dest port 1, source port 49047)
+        Feb 20 13:21:01 UDP: dgram to port 1 from 192.168.0.50:49047 (300 data bytes)
+        Feb 20 13:21:01 ICMP: 192.168.0.50: port is unreachable to (udp: dest port 1, source port 49047)
+        Feb 20 13:21:04 TCP: Xmas scan detected [ports 1,9,49055,49056,49054] from 192.168.0.50 [ports 49060,49056,49054,9]
+        Feb 20 13:21:05 UDP: dgram to port 1 from 192.168.0.50:49047 (300 data bytes)
+        Feb 20 13:21:05 ICMP: 192.168.0.50: port is unreachable to (udp: dest port 1, source port 49047)
+        Feb 20 13:21:12 TCP: null scan detected [ports 9,49056,49060,49054] from 192.168.0.50 [ports 49055,9,1,49056,49054,...]
+        Feb 20 13:21:13 TCP: FIN scan detected [ports 49060,49054,9,1] from 192.168.0.50 [ports 1,9,49055,49056,49054,...]
+        Feb 20 13:21:56 TCP: SYN scan mode expired for 192.168.0.50 - received a total of 1647 packets (33440 bytes).
+        Feb 20 13:21:56 TCP: Xmas scan mode expired for 192.168.0.50 - received a total        of 33812 packets (676300 bytes).
+        Feb 20 13:22:03 TCP: null scan mode expired for 192.168.0.50 - received a total of 16462 packets (329300 bytes).
+        Feb 20 13:22:04 TCP: FIN scan mode expired for 192.168.0.50 - received a total of 16343 packets (326860 bytes)
+        # nmap (V. 3.10ALPHA4) scan initiated Thu Feb 20 13:20:54 2003 as: nmap -vv -sS -O -oN nmap3.log 192.168.0.19
+        Insufficient responses for TCP sequencing (1), OS detection may be less accurate
+        Insufficient responses for TCP sequencing (1), OS detection may be less accurate
+        Insufficient responses for TCP sequencing (1), OS detection may be less accurate
+        Interesting ports on voodoo (127.0.0.1):
+        (The 1599 ports scanned but not shown below are in state: closed)
+        Port       State       Service
+        22/tcp     open        ssh
+        25/tcp     open        smtp
+        80/tcp     open        http
+        143/tcp    open        imap2
+        No exact OS matches for host (If you know what OS is running on it, see http://www.insecure.org/cgi-bin/nmap-submit.cgi).
+        TCP/IP fingerprint:
+        SInfo(V=3.10ALPHA4%P=i586-pc-linux-gnu%D=2/20%Time=3E54C833%O=9%C=1)
+        T1(Resp=Y%DF=Y%W=7FFF%ACK=S++%Flags=AS%Ops=MNNTNW)
+        T2(Resp=Y%DF=N%W=0%ACK=O%Flags=BA%Ops=)
+        T2(Resp=Y%DF=Y%W=100%ACK=O%Flags=BARF%Ops=)
+        T2(Resp=Y%DF=Y%W=100%ACK=O%Flags=BPF%Ops=)
+        T3(Resp=Y%DF=N%W=0%ACK=O%Flags=BA%Ops=)
+        T4(Resp=Y%DF=Y%W=0%ACK=O%Flags=R%Ops=)
+        T5(Resp=Y%DF=Y%W=0%ACK=S++%Flags=AR%Ops=)
+        T6(Resp=Y%DF=Y%W=0%ACK=O%Flags=R%Ops=)
+        T7(Resp=Y%DF=N%W=0%ACK=O%Flags=BA%Ops=)
+        T7(Resp=Y%DF=Y%W=0%ACK=S++%Flags=AR%Ops=)
+        # Nmap run completed at Thu Feb 20 13:21:07 2003 -- 1 IP address (1 host up) scanned in 13.633 seconds
+         file iplog_tcp.c, line 99:
+
+         if (opt_enabled(FOOL_NMAP) &&
+         ((tcp_flags & TH_BOG) || (tcp_flags == TH_PUSH) || (tcp_flags== 0) ||
+         ((tcp_flags & (TH_SYN | TH_FIN | TH_RST)) && (tcp_flags & TH_URG)) ||
+         ((tcp_flags & TH_SYN) && (tcp_flags & (TH_FIN | TH_RST)))))
+         sysctl -w net.inet.tcp.blackhole=[0 | 1 | 2]
+         sysctl -w net.inet.udp.blackhole=[0 | 1]
+        route entry 10.0.0.1
+        route 10.0.0.1 link 10.0.0.0/24
+        [snip]
+        create routerone
+        set routerone personality "Cisco 7206 running IOS 11.1(24)"
+        set routerone default tcp action reset
+        add routerone tcp port 23 "router-telnet.pl"
+        [snip]
+        bind 10.0.0.1 routerone
+        [snip]
+        # nmap (V. 3.10ALPHA4) scan initiated Thu Feb 20 16:17:44 2003 as: nmap -v -sS -oN nmap4.log -O 10.0.0.1
+        Warning:  OS detection will be MUCH less reliable because we did not find at least 1 open and 1 closed TCP port
+        Interesting ports on 10.0.0.1:
+        (The 1604 ports scanned but not shown below are in state: filtered)
+        Port       State       Service
+        23/tcp     open        telnet
+        Remote OS guesses: Cisco 7206 running IOS 11.1(24), Cisco 7206 (IOS 11.1(17)
+        TCP Sequence Prediction: Class=random positive increments
+        Difficulty=26314 (Worthy challenge)
+        IPID Sequence Generation: Incremental
+
+        # Nmap run completed at Thu Feb 20 16:20:42 2003 -- 1 IP address (1 host up) scanned in 178.847 seconds

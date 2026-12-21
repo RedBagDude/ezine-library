@@ -1,0 +1,201 @@
+JOURNAL: Assembly_Language_for_Veggies
+TITULO: Assembly Language for Veggies (And C programmers) Part 5 • Neperos
+URL: https://www.neperos.com/article/shdkxhb826471182
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+Clear_screen:         push ax
+         mov ah,0fh
+         int 010h
+         mov ah,0
+         int 010h
+         pop ax
+         ret
+Go_Beep:         push ax
+         push bx
+         mov ah,0eh
+         mov al,07
+         mov bh,0
+         int 010h
+         pop bx
+         pop ax
+         ret
+Detect_VGA:         mov ax,01a00h
+         int 010h
+         cmp al,01ah
+
+         ( if AL=0a1h, then VGA is present )
+Detect_EGA:         mov ah,012h
+         mov bl,010h
+         int 010h
+         cmp bl,010h
+
+         ( if BL=010h then EGA is NOT present )
+ BL = 0,  64k EGA RAM
+ BL = 1, 128k EGA RAM
+ BL = 2, 192k EGA RAM
+ BL = 3, 256k EGA RAM
+Detect_CGA_MONO:         mov ah,0fh
+         int 010h
+         cmp al,7
+
+         ( if AL=7, MONO is present, else must be CGA )
+Is_A_Key_Pressed:         mov ah,1
+         int 016
+Retrieve_keypress:         mov ah,0
+         int 016
+  bit#    7      6    5     4      3    2      1      0
+       Insert  Caps  Num  Scroll  ALT  CTRL  L.SHI  R.SHI
+Filename         db 'filexxxx.!!!',0
+Handle         dw 0
+memseg         dw 07000h
+
+Load_File:         mov ah,03dh
+         mov al,0
+         mov dx,offset filename
+         int 021h
+   AL = 0    Read/Write
+   AL = 1    Write Only
+   AL = 2    Read Only
+         jc FAIL
+         mov handle,ax
+read_from_file:         mov dx,word ptr cs:[memseg]
+         push dx
+         pop ds
+         mov dx,0
+         mov ah,03fh
+         mov bx,word ptr cs:[handle]
+         mov cx,0ffffh
+         int 021h
+         jc FAIL
+         cmp ax,0ffffh
+         jnz end_read
+
+         mov dx,word ptr cs:[memseg]
+         add dx,01000h
+         mov word ptr cs:[memseg],dx
+         jmp read_from_file
+
+end_read:         push cs
+         pop ds
+Loaded file size (in bytes)   =    ((memseg-inital segment)*64k)+ax
+Close_File:         mov ah,03eh
+         mov bx,handle
+         int 021h
+0040:0000 | f8 03 | f8 02 | e8 03 | e8 02 | bc 03 | 78 03 | 78 02 | 00 00 |
+          | COM1: | COM2: | COM3: | COM4: | LPT1: | LPT2: | LPT3: | LPT4: |
+         push ds
+         mov ax,040h
+         push ax
+         pop ds
+         mov dx,word ptr[8]
+         pop ds
+CMOS_INFO         db 03fh dup(?)
+
+Read_CMOS:         push ds
+         pop es
+         mov cx,03fh
+         mov bl,00h
+         mov di,offset CMOS_INFO
+         cli
+
+read_in:         mov dx,0070h
+         mov al,bl
+         out dx,al
+         mov dx,0071h
+         in al,dx
+         stosb
+         inc bl
+         loop read_in
+         sti
+byte#         Funtion
+
+Real Time Clock Bytes
+
+  0         Current Second in BCD format
+  1         Second Alarm in BCD
+  2         Current Minuute in BCD
+  3         Minute alarm in BCD
+  4         Current hour in BCD
+  5         Hour alarm in BCD
+  6         Current day of week in BCD
+  7         Current date in BCD
+  8         Current month in BCD
+  9         Current year in BCD
+
+Status bytes
+
+  a,b,c,d         Status bytes A,B,C & D
+
+System configuration
+
+  e         Diagnostic Status
+  f         ShutDown Reason
+ 10         Diskette drive types where:
+         bit 7-4 drive 0 (A:)  bit 3-0 drive 1 (B:) where
+           0000b = none
+           0001b = 360k
+           0010b = 1.2M
+           0011b = 720k
+           0100b = 1.44M
+
+ 11         fixed disk drive 0 type (0 = none, 1-46 = type)
+ 12         fixed disk drive 1 type (0 = none, 1-46 = type)
+
+ 13         reserved
+
+ 14         equipment byte where:
+         bit 7-6 = number of drives, where 00b = 1, 01b = 2
+         bit 5-4 = display, where:
+           00b = reserved
+           01b = cga 40 cols
+           10b = cga 80 cols
+           11b = cga in mono mode
+         bit 3-2 reserved
+         bit 1 = math co present
+         bit 0 = diskette drive present
+
+ 15         Base memory in k, low byte
+ 16         Base memory in k, high byte
+ 17         Extended memory in k, low byte
+ 18         Extended memory in k, high byte
+
+ 19         disk type of first fixed disk
+ 1a         disk type of second fixed disk
+
+ 1b-2dh         reserved
+
+ 2e         high byte checksum of bytes 10-2dh
+ 2f         low byte checksum of bytes 10-2dh
+
+ 30         Low byte actual Extended memory size
+ 31         high byte actual Extended memory size
+
+ 32         century in BCD
+
+ 33         information flag
+
+ 34-3f         reserved
+Viz:   8d = 00001000 bcd
+      11d = 00101000 bcd
+      99d = 10011001 bcd
+      47d = 01000111 bcd
+write_bios_string:         push ax
+         push bx
+         push si
+         mov si,dx
+
+loop_write:         lodsb
+         cmp al,'$'
+         jz exit_write
+
+         mov ah,0eh
+         mov bx,0
+         int 010h
+         jmp loop_write
+
+exit_write:         pop si
+         pop bx
+         pop ax
+         ret

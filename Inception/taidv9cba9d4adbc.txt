@@ -1,0 +1,217 @@
+Inception — Practical DNS-Amplification (Part 0)Inception #1eZine lover (@eZine)Published in Inception · 9 months agoGood old DNS-Amplification . Those familiar with the subject could skip a p
+
+Practical DNS-Amplification (Part 0)
+
+Inception #1
+
+eZine lover (@eZine)
+Published in 
+Inception
+ · 10 months ago
+
+Good old DNS-Amplification. Those familiar with the subject could skip a paragraph or even doesn't read this at all.
+
+Attack principle is pretty simple. Every nameserver responds to anything. If there's an IP address present into packet header, NS responds to that IP.
+
+The sense of amplification is to achieve request packet size closer to respondse packet size. Most overused method is to query domain "." DNS responds with massive packet containing several root DNS records. It looks like this:
+
+length 540 
+    209.160.35.110.domain   46.4.179.132.50723: [udp sum ok] 3- q: AAAA? . 0/13/14 
+    ns: 
+     . NS f.root-servers.net., 
+     . NS g.root-servers.net., 
+     . NS h.root-servers.net., 
+     . NS i.root-servers.net., 
+     . NS j.root-servers.net., 
+     . NS k.root-servers.net., 
+     . NS l.root-servers.net., 
+     . NS m.root-servers.net., 
+     . NS a.root-servers.net., 
+     . NS b.root-servers.net., 
+     . NS c.root-servers.net., 
+     . NS d.root-servers.net., 
+     . NS e.root-servers.net. 
+ ar: 
+  a.root-servers.net. A 198.41.0.4, 
+  a.root-servers.net. AAAA 2001:503:ba3e::2:30, 
+  b.root-servers.net. A 192.228.79.201, 
+  c.root-servers.net. A 192.33.4.12, 
+  d.root-servers.net. A 199.7.91.13, 
+  d.root-servers.net. AAAA 2001:500:2d::d, 
+  e.root-servers.net. A 192.203.230.10, 
+  f.root-servers.net. A 192.5.5.241, 
+  f.root-servers.net. AAAA 2001:500:2f::f, 
+  g.root-servers.net. A 192.112.36.4, 
+  h.root-servers.net. A 128.63.2.53, 
+  h.root-servers.net. AAAA 2001:500:1::803f:235, 
+  i.root-servers.net. A 192.36.148.17, 
+  i.root-servers.net. AAAA 2001:7fe::53 
+
+ (512)
+
+As we could see, response extends 500 bytes. That's very much, considering the request was only 17 bytes (not counting IP/UDP headers). Normally, attacking requires servers with largest response packets. There are not so many DNS's good enough, as the attack is old as the world can be, and there's many solutions to prevent this vulnerability from being exploited. That's covered in article's final part.
+
+Looking for vulnerable servers.
+
+Attacker would need a server with enough bandwidth and hosting company being loyal to good outgoing UDP flow. It's better to scan with fast code, written in native languages. I used NodeJS as resolving lags overlaps time consumed to run the code. If theresn't enough performance, node could be executed as a cluster with over 9000 children. The idea is simple - send the packets and watch the responses. Packets could be sent to random host:
+
+var ip = [rand(255), rand(255), rand(255), rand(255)].join('.') 
+sendPacket(ip);
+
+as well as choosing target hosts more precisely. To speed up the scanning it is advised to get nameservers list, as large as possible. One would need a big (over 1-2 mln) list of any domains. As domain is taken from the list, DNS record is requested for that domain. Response would contain list of DNS's providing name resolution for that domain. These DNS's added to testing list.
+
+var dns = require('dns'); 
+dns.resolveNs('google.com', function (err, addresses) { 
+ if (!err){ 
+  addresses.forEach(function (a) { 
+   sendPacket(a); 
+ }); 
+ } 
+});
+
+Now the fun part - send DNS packet:
+
+var ns_packet = new Buffer([ 
+ //---- стандартный заголовок ----- 
+    0x00, 0x03, // Айди запроса 
+    0x01, 0x00, // Флаги 
+    0x00, 0x01, // Число запросов : 1 
+    0x00, 0x00, // Число ответов : 0 
+    0x00, 0x00, // Число авторизованных записей 
+    0x00, 0x00, // Число дополнительных записей 
+ //---- тело запроса ----- 
+ // запись АААА для "." 
+    0x00, 0x00, 
+    0x1C, 0x00, 
+    0x01 
+]);
+
+Code:
+
+var client = dgram.createSocket('udp4'); 
+
+function sendPacket(ip){ 
+ client.send(ns_packet, 0, ns_packet.length, 53, ip, function(err, bytes) { 
+  console.log('sent %d bytes', bytes); 
+ }); 
+} 
+
+client.on('error', function(msg, rinfo){ 
+ console.log('client error'); 
+}); 
+
+client.on('message', function(msg, rinfo){ 
+ if(msg.length > 0){ 
+  console.log("%d bytes from %s:%d", 
+   msg.length, rinfo.address, rinfo.port); 
+ } 
+});
+
+Thus, we managed to collect more than 100k servers, which answer with packages in 1/2 kb, in just a few hours.
+
+
+______________________________
+MZh
+2013
+
+Inception E-Zine
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+Practical DNS-Amplification (Part 0)
+Inception
+@eZine • 10 months ago
+Sound Amplification Designs in Prehistoric Sacred Space
+Forgotten Ages Research
+@intro23 • 1 year ago
+How to change DNS on macOS
+macOS
+@MacOS • 7 years ago
+0x10 Understanding DNS Delegation with TCPdump
+depredac0de
+@eZine • 1 year ago
+SANctuary: Pyrotechniks and Practical Jokes
+SANctuary
+@eZine • 6 years ago
+Practical Nutrition+ Vol 01 No 06
+Practical Nutrition
+@eZine • 7 years ago
+SANctuary: Pyrotechniks and Practical Jokes
+SANctuary
+@eZine • 6 years ago
+ZAN Practical Solution to Drug Problem
+Zhit Axis Nation
+@eZine • 7 years ago
+Practical Nutrition+ Vol 01 No 08
+Practical Nutrition
+@eZine • 7 years ago
+Practical Nutrition+ Vol 01 No 07
+Practical Nutrition
+@eZine • 7 years ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 9 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 10 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 10 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 16 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

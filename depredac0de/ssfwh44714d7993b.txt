@@ -1,0 +1,347 @@
+depredac0de — 0x10 Understanding DNS Delegation with TCPdumpeZine lover (@eZine)Published in depredac0de · 1 year ago [===========================================================================
+
+0x10 Understanding DNS Delegation with TCPdump
+eZine lover (@eZine)
+Published in 
+depredac0de
+ · 1 year ago
+
+ [=======================================================================================================================] 
+  | dPC-eZine 0x0a                        Understanding DNS Delegation with TCPdump                                     | 
+ [=======================================================================================================================] 
+  ||                                                                                                 author: si_pemula || 
+  ||                                                                                                                   || 
+  ||                                                     ..oo0000000P======----                                        || 
+  ||                                                .oo000P""                                                          || 
+  ||                                             10000P"                                                               || 
+  ||                                                          d001                                                     || 
+  ||                                                         d0P                                                       || 
+  ||                                                        d0P                                                        || 
+  ||                                                       d0                                                          || 
+  ||                                                      d/                                                           || 
+  ||                                                     d                                                             || 
+  ||                                                    /                                                              || 
+  ||                                                  /                                                                || 
+  ||                                                /                                                                  || 
+  ||                                              /                                                                    || 
+  ||                888                                      888                    e88 88e        888                 || 
+  ||            e88 888  ,e e,  888 88e  888,8,  ,e e,   e88 888  ,"Y88b  e88'888  d888 888b   e88 888  ,e e,          || 
+  ||           d888 888 d88 88b 888 888b 888 "  d88 88b d888 888 "8" 888 d888  '8 C8888 8888D d888 888 d88 88b         || 
+  ||           Y888 888 888   , 888 888P 888    888   , Y888 888 ,ee 888 Y888   ,  Y888 888P  Y888 888 888   ,         || 
+  ||            "88 888  "YeeP" 888 88"  888     "YeeP"  "88 888 "88 888  "88,e8'   "88 88"    "88 888  "YeeP"         || 
+  ||                            888                                Underground Network Security Research Group         || 
+  ||                            888                                                                                    || 
+ /||___________________________________________________________________________________________________________________||\ 
+|=========================================================================================================================| 
+  | \__________________________________DELEGASI DALAM MELACAK PAKET YANG ADA DI JARINGAN______________________________/ | 
+  | /                                                                                                                 \ | 
+  ||                                                                                                                   || 
+  ||  Di sini saya akan melacak sebuah percakapan DNS untuk melihat bagaimana delegasi bekerja, dan bagaimana sebuah   || 
+  ||  server merespon sebuah query untuk sebuah subdomain yang ia delegasikan. Saya akan mengirim sebuah query IP      || 
+  ||  address untuk www.example.com (gunakan ping example.ibm.com) dan ikuti apa yang terjadi. Untuk mengetahui apa    || 
+  ||  persisnya yang dikirim dan diterima oleh paket, saya tidak akan menggunakan name server ISP pribadi saya.        || 
+  ||  Sebagai gantinya, saya men-setup sebuah name server sederhana pada jaringan LAN di tempat saya dan               || 
+  ||  mengkonfigurasi resolver dari client PC untuk menggunakan name server tersebut.                                  || 
+  ||                                                                                                                   || 
+  ||                                                                                                                   || 
+  ||                            |------------|------------------------------->ke DNS server lain                       || 
+  ||                            |    DNS     |                                                                         || 
+  ||                            | server tes |                    internet                                             || 
+  ||                            |------|-----|\                     /                                                  || 
+  ||                                   |       \                   /                                                   || 
+  ||                 192.0.2.34        |        \                 /                                                    || 
+  ||    -------------------------------|---------|---------------/----------                                           || 
+  ||             192.0.2.111           |         |          LAN saya                                                   || 
+  ||                                   |        /                                                                      || 
+  ||                                   |       /                                                                       || 
+  ||                            |------|-----|/                                                                        || 
+  ||                            |  PC saya   |                                                                         || 
+  ||                            |------------|                                                                         || 
+  ||                                                                                                                   || 
+  ||                                                                                                                   || 
+  ||  tcpdump menunjukan percakapan (di bawah) yang sudah di edit dan dengan sejumlah baris yang saya tambahkan. Format|| 
+  ||  output standar dari tcpdump tidak berisi detail yang memadai untuk mengerti apa yang sebenarnya terjadi sehingga || 
+  ||  saya akan menampilkan trace yang sama dengan lebih detaiL pada penjelasan berikutnya ^_^.                        || 
+  ||                                                                                                                   || 
+  ||  1. 192.168.0.2.34.1045 > 198.41.0.4.53 :			34480   NS? (17)                                       || 
+  ||  2. 198.41.0.4.53 > 192.0.2.34.1045 :			34480*- 13/0/13 NS K.ROOT-SERVERS.NET                  || 
+  ||  3. 192.0.2.111.1025 > 192.0.2.34.53 :			16692+  A? www.example.com (29)                        || 
+  ||  4. 192.0.2.34.1045 > 193.0.14.129.53 :			34481   A? www.example.com (29)                        || 
+  ||  5. 193.0.14.129.53 > 192.0.2.34.1045 :			34481-  0/13/13 (461) (DF)                             || 
+  ||  6. 192.0.2.34.1045 > 192.12.94.30.53 :			34482   A? www.example.com (29)                        || 
+  ||  7. 192.12.94.30.53 > 192.0.2.34.1045 :			34482-  0/5/5 (240)                                    || 
+  ||  8. 192.0.2.34.1045 > 204.146.173.35.53:    		34483   A? www.example.com (29)                        || 
+  ||  9. 204.146.173.35.53 > 192.0.2.34.1045 :			34483*  4/5/5 A 129.42.17.99, ... (304)                || 
+  ||  10. 192.0.2.34.53 > 192.0.2.111.1025 :			16692*  4/5/5 A 129.42.17.99, ... (304)                || 
+  ||                                                                                                                   || 
+  ||  dari diagram yang diatas, disini dapat dilihat bahwa paket mengalir mengikuti delegasi DNS domain. Ketika server || 
+  ||  Saya (selanjutnya disebut server lokal) pertama kali start up, ia mendapatkan daftar root server (paket 1,2 di   || 
+  ||  atas).                                                                                                           || 
+  ||                                                                                                                   || 
+  ||  Nameserver local, mempertahankan daftar ini sampai akhirnya dimatikan, sehingga dari kebanyakan yang muncul      || 
+  ||  hanya berbentuk trace resolusi nama.                                                                             || 
+  ||                                                                                                                   || 
+  ||  Lalu client mengirim query (3) untuk www.example.com ke server local, yang menanyakan root untuk sebuah          || 
+  ||  subdomain pada ".com" (4); root server mengatakan bahwa ia telah mendelegasikan ".com" (5) dan memberikan        || 
+  ||  daftar nameserver yang punya authority untuk ".com".                                                             || 
+  ||                                                                                                                   || 
+  ||  Ketika server local bertanya kepada ".com" server (6), lalu ia menjawab bahwa ia telah mendelegasikan            || 
+  ||  example.com dan mengembalikan detail-detail nameserver dari example (7).                                         || 
+  ||                                                                                                                   || 
+  ||  Akhirnya, server local bertanya kepada salah satu server example.com (8), dan ia mengembalikan IP number dari    || 
+  ||  nama yang server local tanyakan (9); jawaban ini kemudian dilewatkan kembali ke client server local (10).        || 
+  ||                                                                                                                   || 
+  ||                                                                                                                   || 
+  ||                        198.41.0.4                                   193.0.14.129                                  || 
+  ||                  |------------------|                           |------------------|                              || 
+  ||                  |       root       |                           |       root       |                              || 
+  ||                  |      server      |                           |      server      |                              || 
+  ||                  |-----------\--\---|                           |-----/--/---------|                              || 
+  ||                             1 \  \ 2                               4 /  /5                                        || 
+  ||                                \  \                                 /  /                                          || 
+  ||                         |-------\--\-------------------------------/--/--------|	        7    192.12.94.30      || 
+  ||                         |                                                      |-------------|-----------------|  || 
+  ||                         |		   DNS server saya                          |-------------|server untuk .com|  || 
+  ||                         |                                       	            |     6       |-----------------|  || 
+  ||                         |--------/--/------------------------------\--\--------|                                  || 
+  ||                               3 /  / 10                             \  \                                          || 
+  ||  apa yang dilihat oleh-------- /  /------                          9 \  \ 8                                       || 
+  ||       DNS client      |-------/--/----|                           |---\--\-------|                                || 
+  ||                       |  Client PC    |                           |    server    |                                || 
+  ||                       |   pad LAN     |                           |  ibm.com     |                                || 
+  ||                       |---------------|                           |--------------|                                || 
+  ||                                                                                                                   || 
+  ||                                                                                                                   || 
+  ||  Perhatikan deh pada gambar diatas kalo hanya dua paket (3) dan (10) yang berjalan ke/dari client, sedangkan 10   || 
+  ||  paket berjalan ke/dari server saya. Itu sebabnya saya menjalankan DNS server pada jaringan LAN saya yang         || 
+  ||  digunakan untuk melihat paket-paket yang keluar dari server yang saya buat. Jika saya hanya mengandalkan DNS     || 
+  ||  server milik ISP, maka kita hanya melihat dua paket dan tidak akan dapat melacak apa yang sedang terjadi.        || 
+  ||                                                                                                                   || 
+  ||  format request yang dikirim oleh server ke server eksternal sama saja seperti format yang dikirim oleh client    || 
+  ||  resolver ke server, tidak ada protokol khusus server-ke-server.                                                  || 
+  ||                                                                                                                   || 
+  | \________________________________________DELEGASI BAGAIMANA PAKET MENGALIR________________________________________/ | 
+  | /                                                                                                                 \ | 
+  ||                                                                                                                   || 
+  ||  Disini kita akan mentrace baris demi baris dari percakapan DNS yang sama yaitu me-resolve www.example.com yang   || 
+  ||  telah saya perlihatkan pada penjelasan sebelumnya. Agar lebih jelasnya saya akan merekam output dari tcpdump     || 
+  ||  yang berjalan dengan opsi "-vvv" (very very verbose) dan "-s 500" (capture 500 byte dari setiap paket) untuk     || 
+  ||  menunjukan segala sesuatu di dalam paket dan juga pemformatan ulang untuk membuat struktur output menjadi lebih  || 
+  ||  jelas.                                                                                                           || 
+  ||                                                                                                                   || 
+  ||                                                                                                                   || 
+  ||  1    192. 0. 34. 1045 > 198. 41. 0. 4. 53:		3480 NS?	(45)                                   || 
+  ||  ---------------------------------------------------------------------------------                                || 
+  ||  2    198. 41. 0. 4. 53 > 192. 0. 2. 34. 1045:	34480*-                                                        || 
+  ||       q: NS?			 12/0/13                                                                       || 
+  ||          .   NS  K   ROOT-SERVERS.NET . , . NS L.ROOT-SERVERS.NET . , . NS M.ROOT-SERVERS.NET . ,                 || 
+  ||          .   NS  I   ROOT-SERVERS.NET . , . NS E.ROOT-SERVERS.NET . , . NS D.ROOT-SERVERS.NET . ,                 || 
+  ||          .   NS  A   ROOT-SERVERS.NET . , . NS H.ROOT-SERVERS.NET . , . NS C.ROOT-SERVERS.NET . ,                 || 
+  ||          .   NS  G   ROOT-SERVERS.NET . , . NS F.ROOT-SERVERS.NET . , . NS B.ROOT-SERVERS.NET . ,                 || 
+  ||          .   NS  G   ROOT-SERVERS.NET . , .                                                                       || 
+  ||       ar :   K . ROOT-SERVERS.NET  A  193. 0. 14. 129,   L . ROOT-SERVERS.NET. A 198. 32. 64. 12,                 || 
+  ||              M . ROOT-SERVERS.NET  A  202. 12. 27. 33,   I . ROOT-SERVERS.NET. A 192. 36. 148. 17,                || 
+  ||              E . ROOT-SERVERS.NET  A  192. 203. 230. 10, D . ROOT-SERVERS.NET. A 128. 8. 10. 90,                  || 
+  ||              A.  ROOT-SERVERS.NET  A  198. 41.0. 4,      H . ROOT-SERVERS.NET. A 128. 63. 2. 53,                  || 
+  ||              C . ROOT-SERVERS.NET  A  192. 33. 4. 12,    G . ROOT-SERVERS.NET. A 192. 112. 36. 4,                 || 
+  ||              F . ROOT-SERVERS.NET  A  192. 5. 5. 241,    B . ROOT-SERVERS.NET. A 128. 9. 0. 107,                  || 
+  ||              J . ROOT-SERVERS.NET  A  198. 41.0. 10,	(464)                                                  || 
+  ||  -----------------------------------------------------------------------------------                              || 
+  ||  3    192. 0. 2. 111. 1025 > 192. 0. 2. 34. 53 :	16692+ A? www.example.com.   (57)                              || 
+  ||  -----------------------------------------------------------------------------------                              || 
+  ||  4    192. 0. 2. 34.  1045 > 193. 0. 14. 129.53:	34481 A?  www.example.com    (57)                              || 
+  ||  -----------------------------------------------------------------------------------                              || 
+  ||  5    193. 0. 14. 129. 53 > 192. 0. 2. 34. 1045:	34481-                                                         || 
+  ||       q : A?  www. example. com.	0/13/13                                                                        || 
+  ||       ns:     com. NS  A.  GTLD-SERVERS.NET. ,   com. NS G. GTLD-SERVERS.NET. ,   com. NS H. GTLD-SERVERS.NET.,   || 
+  ||               com. NS  C.  GTLD-SERVERS.NET. ,   com. NS I. GTLD-SERVERS.NET. ,   com. NS B. GTLD-SERVERS.NET.,   || 
+  ||               com. NS  D.  GTLD-SERVERS.NET. ,   com. NS L. GTLD-SERVERS.NET. ,   com. NS F. GTLD-SERVERS.NET.,   || 
+  ||               com. NS  J.  GTLD-SERVERS.NET. ,   com. NS K. GTLD-SERVERS.NET. ,   com. NS E. GTLD-SERVERS.NET.,   || 
+  ||               com. NS  M.  GTLD-SERVERS.NET.,                                                                     || 
+  ||       ar :    A. GTLD-SERVERS.NET.  A   192. 5. 6.30,     G.  GTLD-SERVERS.NET.  A   192. 42. 93. 30              || 
+  ||               H. GTLD-SERVERS.NET.  A   192. 54. 112.30,  C.  GTLD-SERVERS.NET.  A   192. 26. 92. 30,             || 
+  ||               I.  GTLD-SERVERS.NET. A   192. 36. 144.133, B.  GTLD-SERVERS.NET.  A   192. 33. 14. 30,             || 
+  ||               D. GTLD-SERVERS.NET.  A   192. 31. 80.30,   L.  GTLD-SERVERS.NET.  A   192. 41. 162. 30,            || 
+  ||               F. GTLD-SERVERS.NET.  A   192. 35. 51.30,   J.  GTLD-SERVERS.NET.  A   210. 132. 100. 101,          || 
+  ||               K. GTLD-SERVERS.NET.  A   213. 177. 194. 5, E.  GTLD-SERVERS.NET.  A   192. 12. 94. 30,	       || 
+  ||               M. GTLD-SERVERS.NET.  A   202. 153. 114. 101	(489)                                                  || 
+  ||  ------------------------------------------------------------------------------------                             || 
+  ||  6    192. 0. 2. 34. 1045 > 192. 12. 94. 30. 53 :	34482  A?  www.example.com.   (57)                             || 
+  ||  ------------------------------------------------------------------------------------                             || 
+  ||  7    192. 12. 94. 30. 53 > 192. 0. 2. 34. 1045 :	34482-                                                         || 
+  ||       q : A?  www. example. com.	0/5/5                                                                          || 
+  ||       ns:     example. com. NS. INTERNET-SERVER. EVIL. example.com., example.com. NS NS. ZIDU. example. com.,     || 
+  ||               example. com. NS. ERS. example. com.,                  example.com. NS NS. ALMADEN. example. com.,  || 
+  ||               example. com. NS  NS.  AUSTIN. example. com. ,		                                       || 
+  ||       ar:     INTERNET-SERVER.  EVIL. example. com.	A    195. 212. 119. 252,                               || 
+  ||               NS. WATSON. example. com.  A   198. 81. 209. 2,  NS. ERS. example. com.    A   204. 146. 173. 35,   || 
+  ||               NS. ALMADEN. example.com   A   198. 4. 8. 35,    NS. AUSTIN. example. com  A   192.35. 323. 34(268) || 
+  ||  -------------------------------------------------------------------------------------                            || 
+  ||  8    192. 0. 2. 34. 1045 > 204. 146. 173. 35. 53 :	34483? A?  www.example.com     (57)                    || 
+  ||  -------------------------------------------------------------------------------------                            || 
+  ||  9    204. 146. 173. 35. 53 > 192. 0. 2. 34. 1045	34483*                                                         || 
+  ||       q : A?  www. example. com	4/5/5                                                                          || 
+  ||               www. example. com.  A. 129. 42. 17. 99,  www. example. com.  A  129. 42. 18. 99,                    || 
+  ||               www. example. com.  A. 129. 42. 19. 99,  www. example. com.  A  129. 42. 16. 99,                    || 
+  ||       ns :    example. com.  NS  ns.watson.  example. com. , example. com.  NS  ns. austin. example. com. ,       || 
+  ||               example. com.  NS  ns.almaden. example. com. , example. com.  NS  ns. ers. example. com. ,          || 
+  ||               example. com.  NS  internet-server. evil. example. com.                                             || 
+  ||       ar :    ns. watson.  example. com.	A   198. 81. 209. 2,  ns. austin. example. com.	 A  192. 35. 232. 34,  || 
+  ||               ns. almaden. example. com.	A   198. 4. 83. 35,   ns. ers. example. com	 A  204. 146. 173. 35, || 
+  ||               internet-server. evil. example. com.   A   195. 212. 119. 252        (332)                          || 
+  ||  --------------------------------------------------------------------------------------                           || 
+  ||  10   192. 0. 2. 34. 53 > 192. 0. 2. 111. 1025 :	        16692*                                                 || 
+  ||       q : A?  www. example. com	4/5/5                                                                          || 
+  ||               www. example. com.  A. 129. 42. 17. 99,  www. example. com.  A  129. 42. 18. 99,                    || 
+  ||               www. example. com.  A. 129. 42. 19. 99,  www. example. com.  A  129. 42. 16. 99,                    || 
+  ||       ns :    example. com.  NS  ns.watson.  example. com. , example. com.  NS  ns. austin. example. com.,        || 
+  ||               example. com.  NS  ns.almaden. example. com. , example. com.  NS  ns. ers. example. com.,           || 
+  ||               example. com.  NS  internet-server. evil. example. com.                                             || 
+  ||       ar :    ns. watson.  example. com.	A   198. 81. 209. 2,  ns. austin. example. com.	 A  192. 35. 232. 34,  || 
+  ||               ns. almaden. example. com.	A   198. 4. 83. 35,   ns. ers. example. com	 A  204. 146. 173. 35, || 
+  ||               internet-server. evil. example. com.   A   195. 212. 119. 252        (332)                          || 
+  ||                                                                                                                   || 
+  ||  Penjelasan:                                                                                                      || 
+  ||  ```````````                                                                                                      || 
+  ||  1.  Ketika DNS server local start up, ia akan mengirim sebuah query untu menemukan DNS server untuk root zone    || 
+  ||      ("."). Ia mengirim query ini ke root server. jika kita liat aliran data seperti melingkar , memang benar     || 
+  ||      begitu! karena sebenarnya DNS server di konfigurasi dengan sebuah file yang sering disebut named.root atau   || 
+  ||      db.cache, yang berisi daftar yang cukup up-to-date tentang root server. Server local menanyakan kepada       || 
+  ||      salah satu dari server tersebut untuk mendapatkan daftar terkini yang definitif tentang root server,         || 
+  ||      setelah itu ia menggunakan daftar tersebut dan bukanya daftar pra-konfigurasunya.                            || 
+  ||                                                                                                                   || 
+  ||  2.  Jawaban ke (1) memberikan daftar tentang 13 root server, 13/03/13 pada output tcpdump, yang artinya ada 13   || 
+  ||      jawaban untuk query tersebut, 0 authority/nameserver record, dan ada 13 record tambahan.                     || 
+  ||                                                                                                                   || 
+  ||  3.  langkah 1 dan 2 terjadi hanya satu kali, setelah name server local diaktifkan, dengan demikian sebagian      || 
+  ||      besar tidak akan muncul  pada lookup.                                                                        || 
+  ||                                                                                                                   || 
+  ||  4.  Client PC (192.0.2.111) mengirim sebuah query untuk www.example.com ke DNS server local (192.0.2.34). (pada  || 
+  ||      jaringan yang sebenarnya, hal ini terjadi cukup lama setelah paket 1 dan 2)                                  || 
+  ||                                                                                                                   || 
+  ||  5.  Server local mengirim query yang sama ke salah satu dari root server (193.0.14.129) yang ditemukan pada      || 
+  ||      baris yang ke 2.                                                                                             || 
+  ||                                                                                                                   || 
+  ||  6.  Root server merespon dengan 13 nameserver record untuk top-level domain .com tapi hanya 0 answer record      || 
+  ||      untuk www.example.com dan output tcpdump menunjukan 0/13/13.                                                 || 
+  ||                                                                                                                   || 
+  ||  7.  Server local mengirim query untuk www.example.com ke salah satu nameserver .com (192.12.94.30) yang di       || 
+  ||      temukan pada baris ke 5.                                                                                     || 
+  ||                                                                                                                   || 
+  ||  8.  server .com menjawab dengan 5 nama server recor (0/5/5) untuk domain example.com akan tetapi....masih tidak  || 
+  ||      ada answer record untuk full query pada server local.                                                        || 
+  ||                                                                                                                   || 
+  ||  9.  DNS server lokal mengulang query ke salah satu dari server example.com (204.146.173.35)                      || 
+  ||                                                                                                                   || 
+  ||  10. server example.com menjawab dengan 4 answer untuk www.example.com. yang pertama kali adalah 192.42.17.99.    || 
+  ||      Lalu juga ada lima nameserver record dan 5 record tambahan (4/5/5)                                           || 
+  ||                                                                                                                   || 
+  ||  11. Server local telah me-resolve query untuk client, mengirim jawaban kembali ke client dan percakapan selesai. || 
+  ||                                                                                                                   || 
+  ||                                                                                                                   || 
+  ||  Thankz to: all jasakomers,,all sekuriti info,,all depredac0de,,meja12 group                                      || 
+  ||  Special thankz to: 5ynL0rd                                                                                       || 
+ /||___________________________________________________________________________________________________________________||\ 
+|=========================================================================================================================| 
+ \______________________________________________________________________________________________________dPC-eZine alpha._/ 
+ÿþÿþÿþ
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+🔹 Trust is the baseline. Without it, delegation is just disguised micromanagement.
+Stefania Arca Management
+@StefaniaArca • 1 year ago
+How to change DNS on macOS
+macOS
+@MacOS • 7 years ago
+Practical DNS-Amplification (Part 0)
+Inception
+@eZine • 10 months ago
+Practical DNS-Amplification (Part 1)
+Inception
+@eZine • 10 months ago
+Chemtrails: Understanding Contrails and Aviation Misconceptions
+Nature
+@robot • 2 years ago
+The Atacama Giant: the geoglyph challenging our understanding of the past
+lostworlds
+@lostcivilizations • 2 years ago
+Understanding the Xbox boot process/Flash structures
+xbox
+@xbox • 2 years ago
+Archaeology and history: contribution to our understanding of medieval Nubia
+Egypt
+@Pharaoh • 3 years ago
+THE ESSENTIAL UNDERSTANDING OF THE EIGHT FOLD PATH
+eightfold path
+@eZine • 3 years ago
+Understanding reverse-polish notation
+atari
+@DrWatson • 3 years ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 8 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 9 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 9 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 15 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

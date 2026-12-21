@@ -1,0 +1,251 @@
+JOURNAL: Blackclowns
+TITULO: 04 - Audi-K - Nouvelles aventures en Kernel Land 1/2 • Neperos
+URL: https://www.neperos.com/article/rmcxy2e59a710ff2
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+VOID
+  RtlInitUnicodeString(
+    IN OUT PUNICODE_STRING DestinationString,
+    IN PCWSTR SourceString
+    );
+
+VOID
+  InitializeObjectAttributes(
+    OUT POBJECT_ATTRIBUTES InitializedAttributes,
+    IN PUNICODE_STRING ObjectName,
+    IN ULONG Attributes,
+    IN HANDLE RootDirectory,
+    IN PSECURITY_DESCRIPTOR SecurityDescriptor
+    );
+
+NTSTATUS
+  ZwCreateFile(
+    OUT PHANDLE FileHandle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_ATTRIBUTES ObjectAttributes,
+    OUT PIO_STATUS_BLOCK IoStatusBlock,
+    IN PLARGE_INTEGER AllocationSize OPTIONAL,
+    IN ULONG FileAttributes,
+    IN ULONG ShareAccess,
+    IN ULONG CreateDisposition,
+    IN ULONG CreateOptions,
+    IN PVOID EaBuffer OPTIONAL,
+    IN ULONG EaLength
+    );
+
+NTSTATUS
+  ZwClose(
+    IN HANDLE Handle
+    );
+NTSTATUS
+  IoGetDeviceObjectPointer(
+    IN PUNICODE_STRING ObjectName,
+    IN ACCESS_MASK DesiredAccess,
+    OUT PFILE_OBJECT *FileObject,
+    OUT PDEVICE_OBJECT *DeviceObject
+    );
+
+VOID
+  ObDereferenceObject(
+    IN PVOID Object
+    );
+extern POBJECT_TYPE IoDriverObjectType;
+extern "C"
+NTSYSAPI
+NTSTATUS NTAPI ObReferenceObjectByName(
+    IN PUNICODE_STRING ObjectPath,
+    IN ULONG Attributes, //OBJ_CASE_INSENSITIVE
+    IN PACCESS_STATE PassedAccessState OPTIONAL,
+    IN ACCESS_MASK DesiredAccess OPTIONAL, //KernelMode
+    IN POBJECT_TYPE ObjectType OPTIONAL,
+    IN KPROCESSOR_MODE AccessMode,
+    IN OUT PVOID ParseContext OPTIONAL,
+    OUT PVOID *ObjectPtr
+);
+
+PDEVICE_OBJECT
+  IoGetAttachedDeviceReference(
+    IN PDEVICE_OBJECT DeviceObject
+    );
+NTSTATUS
+  ObReferenceObjectByHandle(
+    IN HANDLE Handle,
+    IN ACCESS_MASK DesiredAccess,
+    IN POBJECT_TYPE ObjectType OPTIONAL,
+    IN KPROCESSOR_MODE AccessMode,
+    OUT PVOID *Object,
+    OUT POBJECT_HANDLE_INFORMATION HandleInformation OPTIONAL
+    );
+
+VOID
+  KeInitializeEvent(
+    IN PRKEVENT Event,
+    IN EVENT_TYPE Type,
+    IN BOOLEAN State
+    );
+
+#define TdiBuildInternalDeviceControlIrp(IrpSubFunction,DeviceObject,FileObject, Event,IoStatusBlock)
+\
+    IoBuildDeviceIoControlRequest (\
+        0x00000003,\
+        DeviceObject, \
+        NULL,   \
+        0,      \
+        NULL,   \
+        0,      \
+        TRUE,   \
+        Event,  \
+        IoStatusBlock)
+
+#define TdiBuildConnect(Irp, DevObj, FileObj, CompRoutine, Contxt, Time,
+                        RequestConnectionInfo, ReturnConnectionInfo)\
+    {                                                                        \
+        PTDI_REQUEST_KERNEL p;                                               \
+        PIO_STACK_LOCATION _IRPSP;                                           \
+        if ( CompRoutine != NULL) {                                          \
+           IoSetCompletionRoutine( Irp, CompRoutine, Contxt, TRUE, TRUE, TRUE);\
+        } else {                                                             \
+           IoSetCompletionRoutine( Irp, NULL, NULL, FALSE, FALSE, FALSE);    \
+        }                                                                    \
+        _IRPSP = IoGetNextIrpStackLocation (Irp);                            \
+        _IRPSP->MajorFunction = IRP_MJ_INTERNAL_DEVICE_CONTROL;              \
+        _IRPSP->MinorFunction = TDI_CONNECT;                                 \
+        _IRPSP->DeviceObject = DevObj;                                       \
+        _IRPSP->FileObject = FileObj;                                        \
+        p = (PTDI_REQUEST_KERNEL)&_IRPSP->Parameters;                        \
+        p->RequestConnectionInformation = RequestConnectionInfo;             \
+        p->ReturnConnectionInformation = ReturnConnectionInfo;               \
+        p->RequestSpecific = (PVOID)Time;                                    \
+    }
+UDP :
+TDI_SEND_DATAGRAM 	TdiBuildSendDatagram.
+TDI_RECEIVE_DATAGRAM 	TdiBuildReceiveDatagram.
+
+TCP :
+TDI_ASSOCIATE_ADDRESS 	TdiBuildAssociateAddress.
+TDI_DISASSOCIATE_ADDRESS 	TdiBuildDisassociateAddress.
+TDI_CONNECT 	TdiBuildConnect.
+TDI_LISTEN 	TdiBuildListen.
+TDI_ACCEPT 	TdiBuildAccept.
+TDI_DISCONNECT 	TdiBuildDisconnect.
+TDI_SEND 	TdiBuildSend.
+TDI_RECEIVE 	TdiBuildReceive.
+
+GESTION D'EVENTS :
+TDI_SET_EVENT_HANDLER 	TdiBuildSetEventHandler.
+
+AUTRES :
+TDI_QUERY_INFORMATION 	TdiBuildQueryInformation.
+TDI_SET_INFORMATION 	TdiBuildSetInformation.
+TDI_ACTION 	TdiBuildAction.
+NTSTATUS
+  IoCallDriver(
+    IN PDEVICE_OBJECT DeviceObject,
+    IN OUT PIRP Irp
+    );
+
+NTSTATUS
+  KeWaitForSingleObject(
+    IN PVOID Object,
+    IN KWAIT_REASON WaitReason,
+    IN KPROCESSOR_MODE WaitMode,
+    IN BOOLEAN Alertable,
+    IN PLARGE_INTEGER Timeout OPTIONAL
+    );
+typedef struct _FILE_FULL_EA_INFORMATION {
+		ULONG NextEntryOffset;
+		BYTE Flags;
+		BYTE EaNameLength;
+		USHORT EaValueLength;
+		CHAR EaName[1];
+} FILE_FULL_EA_INFORMATION, *PFILE_FULL_EA_INFORMATION;
+puis juste après, les informations
+
+typedef struct _TDI_ADDRESS_IP {
+	USHORT sin_port;
+	ULONG in_addr;
+	UCHAR sin_zero[8];
+} TDI_ADDRESS_IP, *PTDI_ADDRESS_IP;
+
+typedef struct _TA_ADDRESS_IP {
+	LONG TAAddressCount;
+	struct _AddrIp {
+		USHORT AddressLength;
+		USHORT AddressType;
+		TDI_ADDRESS_IP Address[1];
+	} Address [1];
+} TA_IP_ADDRESS, *PTA_IP_ADDRESS;
+
+typedef struct _TDI_CONNECTION_INFORMATION {
+	LONG UserDataLength;
+	PVOID UserData;
+	LONG OptionsLength;
+	PVOID Options;
+	LONG RemoteAddressLength;
+	PVOID RemoteAddress;
+} TDI_CONNECTION_INFORMATION, *PTDI_CONNECTION_INFORMATION;
+PMDL
+ IoAllocateMdl(
+    IN PVOID VirtualAddress,
+    IN ULONG Length,
+    IN BOOLEAN SecondaryBuffer,
+    IN BOOLEAN ChargeQuota,
+    IN OUT PIRP Irp OPTIONAL
+    );
+
+VOID
+  MmProbeAndLockPages(
+    IN OUT PMDL MemoryDescriptorList,
+    IN KPROCESSOR_MODE AccessMode,
+    IN LOCK_OPERATION Operation
+    );
+
+ULONG
+  MmGetMdlByteCount(
+    IN PMDL Mdl
+    );
+
+VOID
+  MmUnlockPages(
+    IN PMDL MemoryDescriptorList
+    );
+
+VOID
+  IoFreeMdl(
+    IN PMDL Mdl
+    );
+
+Dump de la structure MDL
+   +0x000 Next             : Ptr32 _MDL
+   +0x004 Size             : Int2B
+   +0x006 MdlFlags         : Int2B
+   +0x008 Process          : Ptr32 _EPROCESS
+   +0x00c MappedSystemVa   : Ptr32 Void
+   +0x010 StartVa          : Ptr32 Void
+   +0x014 ByteCount        : Uint4B
+   +0x018 ByteOffset       : Uint4B
+
+NTSTATUS   TdiCopyBufferToMdl(
+IN PVOID  SourceBuffer,
+IN ULONG  SourceOffset,
+IN ULONG  SourceBytesToCopy,
+IN PMDL  DestinationMdlChain,
+IN ULONG  DestinationOffset,
+IN PULONG  BytesCopied    );
+
+NTSTATUS   TdiCopyMdlToBuffer(
+IN PMDL  SourceMdlChain,
+IN ULONG  SourceOffset,
+IN PVOID  DestinationBuffer,
+IN ULONG  DestinationOffset,
+IN ULONG  DestinationBufferSize,
+OUT PULONG  BytesCopied    );
+
+NTSTATUS   TdiCopyMdlChainToMdlChain (
+IN PMDL  SourceMdlChain,
+IN ULONG  SourceOffset,
+IN PMDL DestinationMdlChain,
+IN ULONG DestinationOffset,
+OUT PULONG  BytesCopied    );

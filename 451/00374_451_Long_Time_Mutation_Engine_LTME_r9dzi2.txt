@@ -1,0 +1,433 @@
+JOURNAL: 451
+TITULO: 451: Long Time Mutation Engine (LTME) • Neperos
+URL: https://www.neperos.com/article/r9dzi210bdffced4
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+mov eax,[ebx]           ;\
+  mov esi,[ebp+12345678h] ; } These commands are subject to LP because they are not
+  mov ecx,[esi]           ;/  use each other's work.
+       |
+       |
+       +------------------+-------+------------------+-------+
+       |                  |       |                  |       |
+  mov ecx,[esi]           |  mov eax,[ebx]           | mov esi,[ebp+12345678h]
+  mov eax,[ebx]	          |  mov ecx,[esi]           | mov ecx,[esi]
+  mov esi,[ebp+12345678h] |  mov esi,[ebp+12345678h] | mov eax,[ebx]
+                          |                          |
+                          |                          |
+  		     mov ecx,[esi]             mov esi,[ebp+12345678h]
+   		     mov esi,[ebp+12345678h]   mov eax,[ebx]
+   		     mov eax,[ebx]             mov ecx,[esi]
+   add ebx,[ecx+40]    add acx,[ebx]
+   add acx,[ebx]       add ebx,[ecx+40]
+   in al, 666        ; absolute change
+   add al,15         ; reversible change
+   sub ebx,00345678h   ; reversible change
+   and ebx,00000001h   ; irreversible change
+     ...                                  	...
+
+     mov edx,offset HELLoWORLD;    (*0)       	mov edx,offset HELLoWORLD;(*0)
+     push edx                ;     (*1)	        jmp x1
+     push size hello         ;     (*1)     	call print         ; (*3)
+     call print		     ;	   (*3)	x2:
+					   	...
+     ...				  	jmp x3
+	                             	x1:
+     (*2)                                     	push edx           ; (*1)
+                                          	push size hello    ; (*1)
+                                          	jmp x2
+                                     	x3:
+                                                (*2)
+						...
+   lea ebx,[esi+edx*2] -> mov ebx,esi
+                                  lea ebx,[ebx+edx*2]
+        	before 			after
+
+		... 			...
+                jnc a 			jc b
+                            		jmp a
+		... 		  b: 	...
+ 	   a:
+                          	  a: 	...
+ struct list{
+         	DWORD next;
+	 	DWORDprev;
+	 	DWORD link;
+ 	 	DWORD label;
+	 	used_data struct;
+              }
+	+----------+   +------------+   +------------+
+	|   next-----> |   next-------> |    next-------> ...
+ ... <------prev   |<------prev     |<------ prev    |
+        |   link:33 -+ |   link:0   |   |    link:0  |
+        |   label:0| | |   label:0  |   |    label:33|
+	+----------+ | +------------+   +------|-----+
+	             +-------------------------+
+ VOID* __cdecl ltme_core(
+			VOID* ibuf,                      // input buffer with
+						         // code
+			VOID* *malloc(
+					DWORD cnt        // number of bytes
+				      	),
+
+			VOID free (
+					VOID* buffer     // pointer to buffer
+				      	),
+			DWORD csize, // code size
+			VOID* mutator (
+						         // mutator
+						         // .....
+					),
+
+			DWORD*dasm(
+					VOID* dasm_ibuf, // input buffer
+					CMD* dasm_obuf,  // pointer to cmd
+					VOID* dasm_table // pointer to
+							 // tables
+		                        )
+
+			VOID* dasm_tables,               // tables
+							 // disassembler
+
+			DWORD flags,                     // flags
+			DWORD* params,                   // pointer to
+							 // parameters
+			DWORD* rnd (
+					DWORD* seed,     // pointer to seed
+					DWORD range      // limit
+					)
+			DWORD* seed                      // pointer to seed
+			);
+ typedef struct  {
+
+                	BYTE lc_size;       // command length
+                	BYTE lc_psize;      // length of prefixes
+
+                	DWORD lc_flags;     // flags
+                	BYTE lc_tttn;       // tttn
+
+                	BYTE lc_sib;        // sib
+                	BYTE lc_modrm;      //modrm
+
+			BYTE lc_reg;        // reg
+                	BYTE lc_mod;        // mod
+                	BYTE lc_ro;         // r/o
+
+                	BYTE lc_rm;         // r/m
+
+                	BYTE lc_base;       // base
+                	BYTE lc_index;      // index
+                	BYTE lc_scale;      // scale
+
+                	DWORD lc_offset;    // offset
+
+                	BYTE lc_operand[6]; // operand
+
+                	BYTE lc_soffset;    // offset length
+                	BYTE lc_soperand;   // operand length
+
+			BYTE lc_mask1;      // mask
+			BYTE lc_mask2;      //
+		} cmd;
+ typedef struct {
+
+			DWORD build_size,   // length
+					    // received code
+
+			DWORD build_offset, // buffer pointer
+					    // with the received code
+
+			DWORD mixer_maxswp, // number of blocks
+					    // for FP (max)
+		      } ltmeparam;
+ VOID* __cdecl ltme_mutator(
+			DWORD csize,         // code size
+			VOID* list,         // pointer to
+				            // list
+
+			DWORD lastlabelPtr, // last
+					    // used
+					    // label
+
+			DWORD flags,        // flags
+			DWORD* params,      // pointer to
+	                                    // parameters
+
+			DWORD* rnd (
+					DWORD* seed, // pointer to seed
+					DWORD range  // limit
+					)
+			DWORD* seed                  // pointer to seed
+			VOID* *malloc(
+					DWORD cnt    // number of bytes
+				      	),
+
+			VOID free (
+					VOID* buffer // pointer to buffer
+				      	)
+			    )
+ typedef struct {
+			DWORD one_next,
+			DWORD one_prev,
+			ltmedata one_data
+		} one;
+
+ typedef struct {
+
+			cmd ltmed_desc,
+			BYTE ltmed_command[23],
+			DWORD ltmed_link,
+			DWORD ltmed_label,
+			DWORD ltmed_flags
+
+		} ltmedata;
+ List initialization:
+ 	*list_init( EBX=memory pointer for list)
+
+ Adding an element to the list:
+ 	*list_add( EBX=list,
+	 		EDX=number of the element to be followed by the inclusion
+	 		(FFFFFFFFh if after the last, 0 - before the first)
+	 		EDI=pointer to ltmedata to include)
+
+ Removing an element from the list:
+	*list_kill( EBX=list,
+	 		EDX=number of the element for which it will be deleted
+	 		(FFFFFFFFh if after last, 1 - first))
+
+ Finding the address of an element:
+	*list_get( EBX=list,
+	 		EDX=number of element whose address is to be found
+			(1<->FFFFFFFF))
+	 EAX = element address.
+
+ Swapping element values:
+ 	*list_swap( EBX=list,
+	 		EDX = element number #1,
+	 		ECX = item number #2)
+
+ Getting the number of elements in a list:
+ 	*list_getmax( EBX=list)
+	 EAX = number of elements.
+LTMEF_MSTACK	00000001b    Use commands that work with the stack
+LTMEF_GARBAGE	00000010b    generate garbage
+LTMEF_PSWAP	00000100b    Use FP
+LTMEF_LSWAP	00001000b    Use LP
+LTMEF_JCC	00010000b    Change JCC Terms
+LTMEF_CMD	00100000b    Mutate commands
+LTMEF_ALL	00111111b    Use everything ;)
+  mov eax,[ebx]             ;\
+  mov esi,[ebp+12345678h]   ; } Эти команды подвержены ЛП т.к. они не
+  mov ecx,[esi]             ;/  используют результаты работы друг друга.
+       |
+       |
+       +------------------+-------+------------------+-------+
+       |                  |       |                  |       |
+  mov ecx,[esi]           |  mov eax,[ebx]           | mov esi,[ebp+12345678h]
+  mov eax,[ebx]	          |  mov ecx,[esi]           | mov ecx,[esi]
+  mov esi,[ebp+12345678h] |  mov esi,[ebp+12345678h] | mov eax,[ebx]
+                          |                          |
+                          |                          |
+  		     mov ecx,[esi]             mov esi,[ebp+12345678h]
+   		     mov esi,[ebp+12345678h]   mov eax,[ebx]
+   		     mov eax,[ebx]             mov ecx,[esi]
+   add ebx,[ecx+40]          add acx,[ebx]
+   add acx,[ebx]             add ebx,[ecx+40]
+   in al, 666  	    	; абсолютное изменение
+   add al,15            ; обратимое изменение
+   sub ebx,00345678h	; обратимое изменение
+   and ebx,00000001h    ; необратимое изменение
+     ...                                  	...
+
+     mov edx,offset HELLoWORLD;    (*0)       	mov edx,offset HELLoWORLD;(*0)
+     push edx                ;     (*1)	        jmp x1
+     push size hello         ;     (*1)     	call print         ; (*3)
+     call print		     ;	   (*3)	x2:
+					   	...
+     ...				  	jmp x3
+	                             	x1:
+     (*2)                                     	push edx           ; (*1)
+                                          	push size hello    ; (*1)
+                                          	jmp x2
+                                     	x3:
+                                                (*2)
+						...
+   lea ebx,[esi+edx*2]      ->    mov ebx,esi
+                                  lea ebx,[ebx+edx*2]
+        	до                     	после
+
+		...        		...
+               jnc a        		jc  b
+                            		jmp a
+		...	  	  b:	...
+ a:
+                          	  a:     ...
+ struct	 list{
+         	DWORD next;
+	 	DWORD prev;
+	 	DWORD link;
+ 	 	DWORD label;
+	 	used_data struct;
+              }
+	+----------+   +------------+   +------------+
+	|   next-----> |   next-------> |    next-------> ...
+ ... <------prev   |<------prev     |<------ prev    |
+        |   link:33 -+ |   link:0   |   |    link:0  |
+        |   label:0| | |   label:0  |   |    label:33|
+	+----------+ | +------------+   +------|-----+
+	             +-------------------------+
+ VOID*	__cdecl	ltme_core(
+			VOID* 	ibuf,			// входной буфер с
+							// кодом
+			VOID*   *malloc	(
+					DWORD cnt	// количество байт
+				      	),
+
+			VOID*   free	(
+					VOID* bufer	// указатель на буфер
+				      	),
+			DWORD	csize,			// размер кода
+			VOID*	mutator	(
+							// мутатор
+							// .....
+					),
+
+			DWORD*	dasm	(
+					VOID* dasm_ibuf,// входной буфер
+					CMD*  dasm_obuf,// указатель на cmd
+					VOID* dasm_table// указатель на
+							// таблицы
+		                        )
+
+			VOID*	dasm_tables,		// таблицы
+							// дизассемблера
+
+			DWORD	flags,			// флаги
+			DWORD*	params,			// указатель на
+							// параметры
+			DWORD*	rnd	(
+					DWORD* seed,	// указатель на seed
+					DWORD  range	// предел
+					)
+			DWORD*	seed			// указатель на seed
+			);
+ typedef  struct {
+
+                	BYTE		lc_size;	// длина команды
+                	BYTE		lc_psize;	// длина префиксов
+
+                	DWORD		lc_flags;	// флаги
+                	BYTE		lc_tttn;	// tttn
+
+                	BYTE		lc_sib;		// sib
+                	BYTE		lc_modrm;	// modrm
+
+			BYTE		lc_reg;		// reg
+                	BYTE		lc_mod;		// mod
+                	BYTE		lc_ro;		// r/o
+
+                	BYTE		lc_rm;		// r/m
+
+                	BYTE		lc_base;	// base
+                	BYTE		lc_index;	// index
+                	BYTE		lc_scale;	// scale
+
+                	DWORD		lc_offset;	// смещение
+
+                	BYTE		lc_operand[6];  // операнд
+
+                	BYTE		lc_soffset;	// длина смещения
+                	BYTE		lc_soperand;	// длина операнда
+
+			BYTE		lc_mask1;	// маска
+			BYTE		lc_mask2;       //
+		} cmd;
+ typedef		struct{
+
+			DWORD	build_size,		// длина
+							// полученного кода
+
+			DWORD	build_offset,           // указатель на буфер
+							// с полученным кодом
+
+			DWORD	mixer_maxswp,		// количестфо блоков
+							// для ФП (max)
+		      } ltmeparam;
+ VOID*	__cdecl	ltme_mutator(
+			DWORD	csize,			// размер кода
+			VOID*	list,           	// указатель на
+							// список
+
+			DWORD	lastlabelPtr,		// последняя
+							// использованая
+							// метка
+
+			DWORD	flags,          	// флаги
+			DWORD*	params,			// указатель на
+	                                                // параметры
+
+			DWORD*	rnd	(
+					DWORD* seed,	// указатель на seed
+					DWORD  range    // предел
+					)
+			DWORD*	seed     		// указатель на seed
+			VOID*   *malloc	(
+					DWORD cnt	// количество байт
+				      	),
+
+			VOID*   free	(
+					VOID* bufer	// указатель на буфер
+				      	)
+			    )
+ typedef	struct	{
+				DWORD		one_next,
+				DWORD		one_prev,
+				ltmedata	one_data
+			} one;
+
+ typedef	struct	{
+
+				cmd	ltmed_desc,
+				BYTE	ltmed_command[23],
+				DWORD	ltmed_link,
+				DWORD	ltmed_label,
+				DWORD	ltmed_flags
+
+			} ltmedata;
+ Инициализация списка:
+ 	*list_init(	EBX=указатель на память для списка)
+
+ Добавление элемента в список:
+ 	*list_add(	EBX=список,
+	 		EDX=номер элемента,за которым будет включение
+	 		(FFFFFFFFh если за последним,0 - перед первым)
+	 		EDI=указатель на включаемый ltmedata)
+
+ Удаление элемента из списка:
+	*list_kill(	EBX=список,
+	 		EDX=номер элемента,за который будет удален
+	 		(FFFFFFFFh если за последним,1 - первый))
+
+ Нахождение адреса элемента:
+	*list_get(	EBX=список,
+	 		EDX=номер элемента,адрес которого требуется найти
+			(1<->FFFFFFFF))
+	 EAX = адрес элемента.
+
+ Обмен местами значения элементов:
+ 	*list_swap(	EBX=список,
+	 		EDX = номер элемента #1,
+	 		ECX = номер элемента #2)
+
+ Получение количества элементов в списке:
+ 	*list_getmax(	EBX=список)
+	 EAX = количество элементов.
+LTMEF_MSTACK	00000001b	Использовать команды,работающие со стеком
+LTMEF_GARBAGE	00000010b	Генерировать мусор
+LTMEF_PSWAP	00000100b	Использовать ФП
+LTMEF_LSWAP	00001000b	Использовать ЛП
+LTMEF_JCC	00010000b	Изменять условия JCC
+LTMEF_CMD	00100000b	Мутировать команды
+LTMEF_ALL	00111111b	Использовать все;)

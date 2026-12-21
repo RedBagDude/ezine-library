@@ -1,0 +1,870 @@
+JOURNAL: cogumelo_binario
+TITULO: 2: Dissecando ELF • Neperos
+URL: https://www.neperos.com/article/s1hiar928efaa0e4
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+____
+        _.-'111 `"`--._
+    ,00010.  .01011,   ''-..
+  ,10101010  `111000. _ ____ ;
+ /_..__..-------- '''    __.'                                                          /
+ `-._       /""| _..-'''     ___  __   __             ___       __      __  .       __'  ___ .  __
+     "`-----\  `\           |    |  | | __ |  | |\/| |___ |    |  |    |__] | |\ | |__| |__/ | |  |
+             |   ;.-""--..  |___ |__| |__] |__| |  | |___ |___ |__|    |__] | | \| |  | |  \ | |__|
+             | ,10.  101. `.========================================  ==============================
+             `;1010  `0110  :                       1º Edição
+       .1""-.|`-._          ;
+      010 _.-|    +---+----'
+      `--'\` |    /  /                        ...:::est:amicis:nuces:::...
+ ~~~~~~~~~| /    |  |~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+          \|    /   |
+           `----`---'
+                               Dissecando ELF
+
+                       por Felipe Pena (aka sigsegv)
+                        felipensp at gmail dot com
+
+                           31 de outubro de 2011
+................................................................................
+  $ gcc -o teste -c teste.c
+  $ readelf -h teste | grep Type
+  Type:                              REL (Relocatable file)
+  $ gcc -o teste teste.c
+  $ readelf -h teste | grep Type
+  Type:                              EXEC (Executable file)
+  $ gcc -c -fPIC teste.c -o teste.o
+  $ gcc -shared -Wl,-soname,libteste.so.1 -o libteste.so.1.0.1 teste.o
+  $ readelf -h libteste.so.1.0.1 | grep Type
+  Type:                              DYN (Shared object file)
+Nome          |  32-bit |  64-bit |
+-----------------------------------
+ElfXX_Addr    |       4 |       8 |
+ElfXX_Half    |       2 |       2 |
+ElfXX_Off     |       4 |       8 |
+ElfXX_Sword   |       4 |       4 |
+ElfXX_Word    |       4 |       4 |
+unsigned char |       1 |       1 |
+---------------------------------8<---------------------------------------------
+
+/* We use this macro to refer to ELF types independent of the native wordsize.
+   `ElfW(TYPE)' is used in place of `Elf32_TYPE' or `Elf64_TYPE'.  */
+#define ElfW(type)      _ElfW (Elf, __ELF_NATIVE_CLASS, type)
+#define _ElfW(e,w,t)    _ElfW_1 (e, w, _##t)
+#define _ElfW_1(e,w,t)  e##w##t
+
+---------------------------------8<---------------------------------------------
+#define EI_NIDENT     16
+typedef struct {
+		unsigned char e_ident[EI_NIDENT];
+		Elf32_Half    e_type;
+		Elf32_Half    e_machine;
+		Elf32_Word    e_version;
+		Elf32_Addr    e_entry;
+		Elf32_Off     e_phoff;
+		Elf32_Off     e_shoff;
+		Elf32_Word    e_flags;
+		Elf32_Half    e_ehsize;
+		Elf32_Half    e_phentsize;
+		Elf32_Half    e_phnum;
+		Elf32_Half    e_shentsize;
+		Elf32_Half    e_shnum;
+		Elf32_Half    e_shstrndx;
+} Elf32_Ehdr;
+
+typedef struct {
+		unsigned char e_ident[EI_NIDENT];
+		Elf64_Half    e_type;
+		Elf64_Half    e_machine;
+		Elf64_Word    e_version;
+		Elf64_Addr    e_entry;
+		Elf64_Off     e_phoff;
+		Elf64_Off     e_shoff;
+		Elf64_Word    e_flags;
+		Elf64_Half    e_ehsize;
+		Elf64_Half    e_phentsize;
+		Elf64_Half    e_phnum;
+		Elf64_Half    e_shentsize;
+		Elf64_Half    e_shnum;
+		Elf64_Half    e_shstrndx;
+} Elf64_Ehdr;
+---------------------------------8<---------------------------------------------
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <link.h>
+#include <elf.h>
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	unsigned char *mem;
+	struct stat st;
+	int fd;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+
+	printf("Número de seções: %hd\n", header->e_shnum);
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+
+---------------------------------8<---------------------------------------------
+$ ./elf teste
+$ readelf -S teste
+---------------------------------8<---------------------------------------------
+
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+---------------------------------8<---------------------------------------------
+$ cat teste.c
+int main(int argc, char **argv) {
+	return 0;
+}
+
+$ readelf -h teste | grep Entry
+  Entry point address:               0x8048300
+
+$ gdb teste
+(gdb) p main
+$1 = {<text variable, no debug info>} 0x80483b4 <main>
+(gdb) p _start
+$2 = {<text variable, no debug info>} 0x8048300 <_start>
+typedef struct {
+		Elf32_Word p_type;
+		Elf32_Off  p_offset;
+		Elf32_Addr p_vaddr;
+		Elf32_Addr p_paddr;
+		Elf32_Word p_filesz;
+		Elf32_Word p_memsz;
+		Elf32_Word p_flags;
+		Elf32_Word p_align;
+} Elf32_Phdr;
+
+typedef struct {
+		Elf64_Word    p_type;
+		Elf64_Word    p_flags;
+		Elf64_Off     p_offset;
+		Elf64_Addr    p_vaddr;
+		Elf64_Addr    p_paddr;
+		Elf64_Xword   p_filesz;
+		Elf64_Xword   p_memsz;
+		Elf64_Xword   p_align;
+} Elf64_Phdr;
+---------------------------------8<---------------------------------------------
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <string.h>
+#include <link.h>
+#include <elf.h>
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	ElfW(Phdr) *pheaders;
+	unsigned char *mem;
+	struct stat st;
+	int fd, i;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+	pheaders = (ElfW(Phdr)*) (mem + header->e_phoff);
+#ifdef __x86_64__
+#define FMT "%#018lx"
+#else
+#define FMT "%#08x"
+#endif
+
+	for (i = 0; i < header->e_phnum; ++i) {
+		printf("Offset: " FMT "\n", ((ElfW(Phdr)*)(pheaders + i))->p_offset);
+	}
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+
+---------------------------------8<---------------------------------------------
+typedef struct {
+		Elf32_Word sh_name;
+		Elf32_Word sh_type;
+		Elf32_Word sh_flags;
+		Elf32_Addr sh_addr;
+		Elf32_Off  sh_offset;
+		Elf32_Word sh_size;
+		Elf32_Word sh_link;
+		Elf32_Word sh_info;
+		Elf32_Word sh_addralign;
+		Elf32_Word sh_entsize;
+} Elf32_Shdr;
+
+typedef struct {
+		Elf64_Word    sh_name;
+		Elf64_Word    sh_type;
+		Elf64_Xword   sh_flags;
+		Elf64_Addr    sh_addr;
+		Elf64_Off     sh_offset;
+		Elf64_Xword   sh_size;
+		Elf64_Word    sh_link;
+		Elf64_Word    sh_info;
+		Elf64_Xword   sh_addralign;
+		Elf64_Xword   sh_entsize;
+} Elf64_Shdr;
+---------------------------------8<---------------------------------------------
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <string.h>
+#include <link.h>
+#include <elf.h>
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	ElfW(Shdr) *sections;
+	unsigned char *mem;
+	struct stat st;
+	int fd, i;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+	sections = (ElfW(Shdr)*) (mem + header->e_shoff);
+
+	for (i = 0; i < header->e_shnum; ++i) {
+		/**
+		 * Se sh_addr for zero, significa que ele não irá aparecer na imagem
+		 * do processo
+		 */
+		if (sections[i].sh_addr == 0) {
+			continue;
+		}
+
+#ifdef __x86_64__
+#define FMT "%#018lx"
+#else
+#define FMT "%#08x"
+#endif
+		printf("Endereço: " FMT "\n", ((ElfW(Shdr)*)(sections + i))->sh_addr);
+	}
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+
+---------------------------------8<---------------------------------------------
+---------------------------------8<---------------------------------------------
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <string.h>
+#include <link.h>
+#include <elf.h>
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	ElfW(Shdr) *sections;
+	unsigned char *mem;
+	struct stat st;
+	int fd, i, j;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+	sections = (ElfW(Shdr)*) (mem + header->e_shoff);
+
+	for (i = 0; i < header->e_shnum; ++i) {
+		/**
+		 * Se sh_addr for zero, significa que ele não irá aparecer na imagem
+		 * do processo
+		 */
+		if (sections[i].sh_addr == 0) {
+			continue;
+		}
+		if (memcmp(mem + sections[header->e_shstrndx].sh_offset + sections[i].sh_name,
+			".text", sizeof(".text")) == 0) {
+			int k = 1;
+			/**
+			 *  Dump da seção .text
+			 */
+			for (j = 0; j < sections[i].sh_size; ++j, ++k) {
+				printf("%02x%s%s", *(mem + sections[i].sh_offset + j),
+					k % 4 ? "" : " ",
+					k % 16 ? "" : "\n");
+			}
+			printf("\n");
+			break;
+		}
+	}
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+---------------------------------8<---------------------------------------------
+  $ hexdump -C -s 0x400 -n 100 test
+$ gdb -q test
+Reading symbols from /home/felipe/stuff/elf/test...
+gdb$ x/5c 0x400400
+0x400400 <_start>:	0x31	0xed	0x49	0x89	0xd1
+---------------------------------8<---------------------------------------------
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <string.h>
+#include <link.h>
+#include <elf.h>
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	ElfW(Shdr) *sections;
+	unsigned char *mem;
+	struct stat st;
+	int fd, i;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+	sections = (ElfW(Shdr)*) (mem + header->e_shoff);
+
+	for (i = 0; i < header->e_shnum; ++i) {
+		/**
+		 * Se sh_addr for zero, significa que ele não irá aparecer na imagem
+		 * do processo
+		 */
+		if (sections[i].sh_addr == 0) {
+			continue;
+		}
+
+		printf("Seção: %s\n",
+			mem + sections[header->e_shstrndx].sh_offset + sections[i].sh_name);
+	}
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+
+---------------------------------8<---------------------------------------------
+
+$ ./elf teste
+Seção: .interp
+Seção: .note.ABI-tag
+Seção: .note.gnu.build-id
+Seção: .hash
+...
+typedef struct {
+		Elf32_Word    st_name;
+		Elf32_Addr    st_value;
+		Elf32_Word    st_size;
+		unsigned char st_info;
+		unsigned char st_other;
+		Elf32_Half    st_shndx;
+} Elf32_Sym;
+
+typedef struct {
+		Elf64_Word    st_name;
+		unsigned char st_info;
+		unsigned char st_other;
+		Elf64_Section st_shndx;
+		Elf64_Addr    st_value;
+		Elf64_Xword   st_size;
+} Elf64_Sym;
+---------------------------------8<---------------------------------------------
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <string.h>
+#include <link.h>
+#include <elf.h>
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	ElfW(Shdr) *sections;
+	ElfW(Sym) *symbols;
+	ElfW(Off) symtable;
+	unsigned char *mem;
+	struct stat st;
+	int fd, i, j, n_entries;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+	sections = (ElfW(Shdr)*) (mem + header->e_shoff);
+
+	/* Procurando pela tabela de strings da tabela de símbolos */
+	for (i = 0; i < header->e_shnum; ++i) {
+		if (sections[i].sh_type == SHT_STRTAB
+			&& sections[i].sh_flags == 0
+			&& i != header->e_shstrndx) {
+
+			symtable = sections[i].sh_offset;
+			break;
+		}
+	}
+
+	/* Procurando pela tabela de símbolos */
+	for (i = 0; i < header->e_shnum; ++i) {
+		if (sections[i].sh_type != SHT_SYMTAB) {
+			continue;
+		}
+		/* Calcula o número de entrada na tabela de símbolos */
+		n_entries = sections[i].sh_size / sections[i].sh_entsize;
+
+		/* Tabela de símbolos */
+		symbols = (ElfW(Sym)*) (mem + sections[i].sh_offset);
+
+#ifdef __x86_64__
+#define FMT "%#018lx"
+#else
+#define FMT "%#08x"
+#endif
+
+		for (j = 0; j < n_entries; ++j) {
+			/* Acessa o nome do símbolo */
+			if (symbols[j].st_name) {
+				printf("Símbolo: %-30s " FMT "\n",
+					mem + symtable + symbols[j].st_name, symbols[j].st_value);
+			}
+		}
+	}
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+
+---------------------------------8<---------------------------------------------
+$ readelf -S teste | grep STRTAB
+  [ 7] .dynstr           STRTAB          08048224 000224 00004a 00   A  0   0  1
+  [28] .shstrtab         STRTAB          00000000 000668 0000fc 00      0   0  1
+  [30] .strtab           STRTAB          00000000 00106c 0001ff 00      0   0  1
+$ ./elf teste | grep foo
+Símbolo: foo                            0x804962c
+$ objdump -t teste | grep foo
+0804962c g     O .data	00000004              foo
+	mem + sections[header->e_shstrndx].sh_offset +
+		sections[symbols[j].st_shndx].sh_name
+typedef struct {
+		Elf32_Addr    r_offset;
+		Elf32_Word    r_info;
+} Elf32_Rel;
+
+typedef struct {
+		Elf32_Addr    r_offset;
+		Elf32_Word    r_info;
+		Elf32_Sword   r_addend;
+} Elf32_Rela;
+
+typedef struct {
+		Elf64_Addr    r_offset;
+		Elf64_Xword   r_info;
+} Elf64_Rel;
+
+typedef struct {
+		Elf64_Addr    r_offset;
+		Elf64_Xword   r_info;
+		Elf64_Sxword  r_addend;
+} Elf64_Rela;
+  #define ELF32_R_SYM(val)             ((val) >> 8)
+  #define ELF32_R_TYPE(val)            ((val) & 0xff)
+  #define ELF32_R_INFO(sym, type)      (((sym) << 8) + ((type) & 0xff))
+
+  #define ELF64_R_SYM(i)               ((i) >> 32)
+  #define ELF64_R_TYPE(i)              ((i) & 0xffffffff)
+  #define ELF64_R_INFO(sym,type)       ((((Elf64_Xword) (sym)) << 32) + (type))
+---------------------------------8<---------------------------------------------
+
+#include <stdio.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <string.h>
+#include <link.h>
+#include <elf.h>
+
+#define ELF_R(x,y) _ELF_R(ELF, __ELF_NATIVE_CLASS, x, y)
+#define _ELF_R(x,y,z,w) __ELF_R(x, y, z, w)
+#define __ELF_R(x,y,z,w) x##y##_R_##z(w)
+
+#ifdef __x86_64__
+# define FMT "%012lx"
+# define FMT2 "%lx"
+#else
+# define FMT "%08x"
+# define FMT2 "%x"
+#endif
+
+int main(int argc, char **argv) {
+	ElfW(Ehdr) *header;
+	ElfW(Shdr) *sections;
+	unsigned char *mem;
+	struct stat st;
+	int fd, i;
+
+	fd = open(argv[1], O_RDWR | O_FSYNC);
+	if (fd == -1) {
+		printf("Erro ao abrir arquivo!\n");
+		exit(1);
+	}
+
+	fstat(fd, &st);
+
+	mem = mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (mem == MAP_FAILED) {
+		printf("mmap falhou!\n");
+		exit(1);
+	}
+	header = (ElfW(Ehdr)*) mem;
+	/* Checa a assinatura do ELF */
+	if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
+		printf("Não possui a assinatura de um ELF!\n");
+		exit(1);
+	}
+
+	sections = (ElfW(Shdr)*) (mem + header->e_shoff);
+
+	for (i = 0; i < header->e_shnum; ++i) {
+		/**
+		 * Se sh_addr for zero, significa que ele não irá aparecer na imagem
+		 * do processo
+		 */
+		if (sections[i].sh_addr == 0) {
+			continue;
+		}
+		if (sections[i].sh_type == SHT_RELA) {
+			ElfW(Rela) *rela = (ElfW(Rela)*) (mem + sections[i].sh_offset);
+			int j, num_rela = sections[i].sh_size / sizeof(ElfW(Rela));
+			printf("Seção: %s\n", mem + sections[header->e_shstrndx].sh_offset +
+				sections[i].sh_name);
+			for (j = 0; j < num_rela; ++j) {
+				ElfW(Rela) *r = &rela[j];
+				ElfW(Sym) *sym = (ElfW(Sym)*) (mem +
+					sections[sections[i].sh_link].sh_offset) +
+					ELF_R(SYM, r->r_info);
+				ElfW(Word) idx = sym->st_shndx == 0 ?
+					sections[sections[i].sh_link].sh_link : sym->st_shndx;
+				printf("Offset [" FMT "] ", r->r_offset);
+				printf("Info [" FMT "] ", r->r_info);
+				printf("Type [" FMT2 "] ", ELF_R(TYPE, r->r_info));
+				printf("Sym Value [" FMT2 "] ", sym->st_value);
+				if (sym->st_shndx == 0) {
+					printf("Sym [%s] + %ld\n", mem + sections[idx].sh_offset
+						+ sym->st_name, r->r_addend);
+				} else {
+					printf("Sym [%s] + %ld\n", mem + sections[idx].sh_offset
+						+ sym->st_value, r->r_addend);
+				}
+			}
+		}
+	}
+	munmap(mem, st.st_size);
+	close(fd);
+	return 0;
+}
+
+---------------------------------8<---------------------------------------------
+		ElfW(Sym) *sym = (ElfW(Sym)*) (mem +
+			sections[sections[i].sh_link].sh_offset) +
+			ELF_R(SYM, r->r_info);
+		ElfW(Word) idx = sym->st_shndx == 0 ?
+			sections[sections[i].sh_link].sh_link : sym->st_shndx;
+  $ ./elf test
+Seção: .rela.dyn
+Offset [000000600878] Info [000100000006] Type [6] Sym Value [0] Sym [__gmon_start__] + 0
+Seção: .rela.plt
+Offset [000000600898] Info [000200000007] Type [7] Sym Value [0] Sym [puts] + 0
+Offset [0000006008a0] Info [000300000007] Type [7] Sym Value [0] Sym [__libc_start_main] + 0
+  $ gdb -q test
+Reading symbols from /home/felipe/stuff/elf/test...
+gdb$ x/a 0x600898
+0x600898 <_GLOBAL_OFFSET_TABLE_+24>:	0x4003e6 <puts@plt+6>
+  $ readelf -r test
+  Offset          Info           Type           Sym. Value    Sym. Name + Addend
+000000600878  000100000006 R_X86_64_GLOB_DAT 0000000000000000 __gmon_start__ + 0
+  Offset          Info           Type           Sym. Value    Sym. Name + Addend
+000000600898  000200000007 R_X86_64_JUMP_SLO 0000000000000000 puts + 0
+0000006008a0  000300000007 R_X86_64_JUMP_SLO 0000000000000000 __libc_start_main + 0
+  $ cat /usr/include/elf.h | grep R_X
+#define R_X86_64_NONE		0	/* No reloc */
+#define R_X86_64_64		1	/* Direct 64 bit  */
+#define R_X86_64_PC32		2	/* PC relative 32 bit signed */
+#define R_X86_64_GOT32		3	/* 32 bit GOT entry */
+#define R_X86_64_PLT32		4	/* 32 bit PLT address */
+#define R_X86_64_COPY		5	/* Copy symbol at runtime */
+#define R_X86_64_GLOB_DAT	6	/* Create GOT entry */
+#define R_X86_64_JUMP_SLOT	7	/* Create PLT entry */
+...
+$ cat teste.c
+#include <stdio.h>
+
+extern char *my_name;
+
+int main(int argc, char **argv) {
+	say_hello(my_name);
+
+	return 0;
+}
+
+$ cat libteste.c
+#include <stdio.h>
+
+char *my_name = "Felipe";
+
+int say_hello(char *name) {
+	printf("Hello, %s!\n", name);
+
+	return 0;
+}
+
+$ gcc -fPIC -shared -o libteste.so libteste.c
+$ gcc -o teste teste.c -L. -lteste
+
+$ LD_LIBRARY_PATH=. gdb teste
+(gdb) b say_hello
+Breakpoint 1 at 0x804842c
+(gdb) r
+Starting program: /home/felipe/teste
+
+Breakpoint 1, 0xb7fde4b0 in say_hello () from ./libteste.so
+(gdb) disas
+Dump of assembler code for function say_hello:
+   0xb7fde4ac <+0>:	push   %ebp
+   0xb7fde4ad <+1>:	mov    %esp,%ebp
+   0xb7fde4af <+3>:	push   %ebx
+=> 0xb7fde4b0 <+4>:	sub    $0x14,%esp
+   0xb7fde4b3 <+7>:	call   0xb7fde4a7 <__i686.get_pc_thunk.bx>
+   0xb7fde4b8 <+12>:	add    $0x11cc,%ebx
+   0xb7fde4be <+18>:	lea    -0x1149(%ebx),%eax
+   0xb7fde4c4 <+24>:	mov    0x8(%ebp),%edx
+   0xb7fde4c7 <+27>:	mov    %edx,0x4(%esp)
+   0xb7fde4cb <+31>:	mov    %eax,(%esp)
+   0xb7fde4ce <+34>:	call   0xb7fde3b4 <printf@plt>
+   0xb7fde4d3 <+39>:	mov    $0x0,%eax
+   0xb7fde4d8 <+44>:	add    $0x14,%esp
+   0xb7fde4db <+47>:	pop    %ebx
+   0xb7fde4dc <+48>:	pop    %ebp
+   0xb7fde4dd <+49>:	ret
+End of assembler dump.
+	call __i686.get_pc_thunk.bx
+	add $offset,%ebx
+	mov (%esp),%ebx
+	ret
+(gdb) x/i $eip
+=> 0xb7fde4b0 <say_hello+4>:	sub    $0x14,%esp
+(gdb)
+   0xb7fde4b3 <say_hello+7>:	call   0xb7fde4a7 <__i686.get_pc_thunk.bx>
+(gdb)
+   0xb7fde4b8 <say_hello+12>:	add    $0x11cc,%ebx
+(gdb)
+   0xb7fde4be <say_hello+18>:	lea    -0x1149(%ebx),%eax
+(gdb) x/s $eax
+0xb7fde534:	 "Felipe"
+	extern Elf32_Addr _GLOBAL_OFFSET_TABLE_[];
+$ cat teste.c
+#include <stdio.h>
+
+int main(int argc, char **argv) {
+	puts("hello!\n");
+	puts("world!\n");
+
+	return 0;
+}
+
+(gdb) disas main
+Dump of assembler code for function main:
+   0x080483e4 <+0>:	push   %ebp
+   0x080483e5 <+1>:	mov    %esp,%ebp
+   0x080483e7 <+3>:	and    $0xfffffff0,%esp
+   0x080483ea <+6>:	sub    $0x10,%esp
+   0x080483ed <+9>:	movl   $0x80484d4,(%esp)
+   0x080483f4 <+16>:	call   0x80482f8 <puts@plt> <-- Endereço na PLT
+   0x080483f9 <+21>:	movl   $0x80484dc,(%esp)
+   0x08048400 <+28>:	call   0x80482f8 <puts@plt> <-- Endereço na PLT
+   0x08048405 <+33>:	mov    $0x0,%eax
+   0x0804840a <+38>:	leave
+   0x0804840b <+39>:	ret
+End of assembler dump.
+
+(gdb) disas 0x80482f8
+Dump of assembler code for function puts@plt:
+   0x080482f8 <+0>:	jmp    *0x8049628   <-- Endereço na GOT
+   0x080482fe <+6>:	push   $0x0
+   0x08048303 <+11>:	jmp    0x80482e8
+End of assembler dump.
+(gdb) x/1x *0x8049628
+0x80482fe <puts@plt+6>:	0x00000068
+(gdb) x/3i 0x80482e8
+   0x80482e8:	pushl  0x8049620
+   0x80482ee:	jmp    *0x8049624
+   0x80482f4:	add    %al,(%eax)
+
+(gdb) x/1x 0x8049624
+0x8049624 <_GLOBAL_OFFSET_TABLE_+8>:	0xb7ff64e0
+$ pidof teste
+3841
+$ cat /proc/3841/maps | grep b7ff
+b7fe3000-b7ffe000 r-xp 00000000 08:01 57046      /lib/i386-linux-gnu/ld-2.13.so
+b7ffe000-b7fff000 r--p 0001b000 08:01 57046      /lib/i386-linux-gnu/ld-2.13.so
+b7fff000-b8000000 rw-p 0001c000 08:01 57046      /lib/i386-linux-gnu/ld-2.13.so
+(gdb) disas 0x80482f8
+Dump of assembler code for function puts@plt:
+=> 0x080482f8 <+0>:	jmp    *0x8049628
+   0x080482fe <+6>:	push   $0x0
+   0x08048303 <+11>:	jmp    0x80482e8
+End of assembler dump.
+
+
+(gdb) disas *0x8049628
+Dump of assembler code for function _IO_puts:
+   0xb7ecc190 <+0>:	push   %ebp
+   0xb7ecc191 <+1>:	mov    %esp,%ebp
+   0xb7ecc193 <+3>:	sub    $0x20,%esp
+   0xb7ecc196 <+6>:	mov    %ebx,-0xc(%ebp)
+   0xb7ecc199 <+9>:	mov    0x8(%ebp),%eax
+   ...
+  $ strace ./teste
+  execve("./teste", ["./teste"], [/* 30 vars */]) = 0
+$ readelf -p .interp teste
+  [     0]  /lib/ld-linux.so.2
+================================================================================
+                 Comentários/críticas/sugestões/spam: felipensp at gmail dot com
+           _____
+         .:     :.
+        (_________)
+     __     | |
+   .:  :.   | |
+  (______)  / /
+     ||    / /
+     ||   / / __
+   _ ||  | | (__)          ,
+  (_) \\010|  ||        .;       _..--,
+   \\.0101010110.      ;':      '  ',,,\    .^.                      .^.     .^.
+   .0101011010101.     ;_;             '|_          ,'
+  .100101010101011.    |              .;;;;.,     ,':     .^.      '.   .^.
+                   ,;::;:::..      ..;;;;;;;;.. :_,'             .;'
+    .^.          .'     '':::;._.;;::::''''':;:

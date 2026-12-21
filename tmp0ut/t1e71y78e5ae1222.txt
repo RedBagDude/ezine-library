@@ -1,0 +1,1030 @@
+tmp0ut — in-memory-only fd-less ELF execution (with Perl)tmp.0ut Issue 3, File 10
+
+in-memory-only fd-less ELF execution (with Perl)
+
+tmp.0ut Issue 3, File 10
+
+eZine lover (@eZine)
+Published in 
+tmp0ut
+ · 1 year ago
+
+                                                       ┌───────────────────────┐ 
+                                                       ▄▄▄▄▄ ▄▄▄▄▄ ▄▄▄▄▄       │ 
+                                                       │ █   █ █ █ █   █       │ 
+                                                       │ █   █ █ █ █▀▀▀▀       │ 
+                                                       │ █   █   █ █     ▄     │ 
+                                                       │                 ▄▄▄▄▄ │ 
+                                                       │                 █   █ │ 
+                                                       │                 █   █ │ 
+                                                       │                 █▄▄▄█ │ 
+                                                       │                 ▄   ▄ │ 
+                                                       │                 █   █ │ 
+                                                       │                 █   █ │ 
+                                                       │                 █▄▄▄█ │ 
+                                                       │                 ▄▄▄▄▄ │ 
+                                                       │                   █   │ 
+in-memory-only fd-less ELF execution (with Perl)       │                   █   │ 
+~ isra _replace_this_by_@ fastmail.net                 └───────────────────█ ──┘ 
+
+====[ motivation ]============================================================== 
+
+Approaches for in-memory-only ELF execution[1] typically use memfd_create() and 
+fexecve() syscalls which rely on the existence of file descriptors in the /proc 
+filesystem. This behaviour can be monitored and detected without much effort[2]. 
+Therefore, the following questions arise: 
+
+ Is it possible to achieve in-memory-only ELF execution without using file 
+ descriptors? 
+
+ If so, can it be done using the default toolset of a common Linux distribution 
+ (i.e. without installing additional tools)? 
+
+The answer is yes, thanks to Perl's standard modules and a bit of peek & poke. 
+
+This article will describe the implementation of exec_elf64.pl, a script for 
+in-memory-only ELF execution without touching the filesystem. This approach has 
+the following considerations: 
+
+ - The ELF's binary content is hardcoded into the script's source code. 
+
+ - The ELF is parsed and loaded into memory. 
+
+ - The loading process supports relocations and use of external symbols from 
+   shared objects. In this case, external symbols are loaded from glibc. 
+
+ - Supports x64 ELFs. 
+
+ - The script is written in Perl, an interpreted language available by default 
+ on most Linux x64 distributions. Version 5.008001 or higher is required. 
+
+Full source code can be found at: 
+
+    https://git.sr.ht/~hckng/elf/tree/master/item/exec_elf64.pl 
+    https://github.com/ilv/elf/blob/main/exec_elf64.pl 
+
+ 
+====[ preliminaries  ]===================================================== 
+
+The steps for loading and executing an ELF in memory can be summarized as 
+follows: 
+
+ 1) Read ELF's binary content. 
+ 2) Parse ELF's headers (sections, segments, etc). 
+ 3) Use headers information to map ELF code and data into memory. 
+ 4) Apply relocations (including external symbols). 
+ 5) Execute ELF's mapped functions. 
+
+Each of these steps will be discussed in the next sections, considering the 
+following ELF object: 
+
+------------------------------ START obj.c ------------------------------------- 
+ #include 
+
+ void print_japh(void) { 
+     putchar('j'); 
+     putchar('a'); 
+     putchar('p'); 
+     putchar('h'); 
+     putchar('\n'); 
+ } 
+
+ int main(void) { 
+     char *str = "i am an elf"; 
+
+     printf("%s\n", str); 
+     print_japh(); 
+
+     return 0; 
+ } 
+------------------------------- END obj.c -------------------------------------- 
+
+ $ gcc -c obj.c 
+ $ file obj.o 
+ obj.o: ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped 
+
+ 
+====[ part 1: read ELF ]======================================================== 
+
+The usual approach for opening a file and perform I/O operations on it (such as 
+read, write, seek, etc.) is by specifying a path to an existing file on the 
+filesystem or by specifying a file descriptor, which in some cases may represent 
+an "anonymous" or memory-only file[1]. These options require interaction with 
+the regular filesystem and proc filesystem respectively. 
+
+However, Perl provides an alternative method to open a filehandle by using a 
+reference to a scalar variable instead of a filename. Consider the following: 
+
+-------------------------------------------------------------------------------- 
+my $buff; 
+my $str = "hello world"; 
+
+open my $fh, '<', \$str; 
+read $fh, $buff, 5; 
+close $fh; 
+
+print "content read: $buff\n"; 
+-------------------------------------------------------------------------------- 
+
+The above code creates a filehandle $fh using a reference to the string $str and 
+successfully reads 5 bytes into $buff by using the read() function. This method 
+can also be applied to open the contents of an ELF object from a string 
+reference and perform I/O operations on it. 
+
+First, the read_elf() subroutine is defined as follows: 
+
+-------------------------------------------------------------------------------- 
+ sub read_elf { 
+     my $code = get_code(); 
+     open my $fh, '<:raw', \$code; 
+
+     return ($code, $fh); 
+ } 
+-------------------------------------------------------------------------------- 
+
+The string $code and the filehandle $fh are returned since both will be used 
+later during the parsing and mapping processes. To create the string $code the 
+following perl one-liner is used: 
+
+ $ perl -e 'print"my \$code = \"\";\n";$/=\32;' \ 
+ -e 'print"\$code .= pack q/H*/, q/".(unpack"H*")."/;\n" while(<>)' ./obj.o 
+
+The command above generates a string $code that contains the binary data of the 
+ELF object. The string $code can then be included in the get_code() subroutine: 
+
+-------------------------------------------------------------------------------- 
+ sub get_code { 
+     my $code = ""; 
+     $code .= pack q/H*/, q/7f454c460201010000000000[...]000000000000000000000/; 
+     $code .= pack q/H*/, q/000000000000000018040000[...]40000000040000d000c00/; 
+     $code .= pack q/H*/, q/554889e5bf6a000000e80000[...]f6000bf70000000e80000/; 
+     $code .= pack q/H*/, q/0000bf68000000e800000000[...]00000e3554889e54883ec/; 
+     [...] 
+     [...] 
+     $code .= pack q/H*/, q/000000000000000000000000[...]000006100000000000000/; 
+     $code .= pack q/H*/, q/000000000000000001000000[...]000000000000000000/; 
+     return $code; 
+ } 
+-------------------------------------------------------------------------------- 
+
+For simplicity, the get_code() subroutine is defined at the end of the 
+exec_elf64.pl script to make it easy to replace the string $code by a new one. 
+
+ 
+====[ part 2: parse ELF ]======================================================= 
+
+Perl does not provide an standard module for parsing ELFs. However, the unpack() 
+function can be used to extract the ELF's binary content based on a set of fixed 
+data templates[3]: 
+
+ - "C", an unsigned char value (1 byte). 
+ - "a", a string with arbitrary binary data (1 byte). 
+ - "x", a null byte. 
+ - "S", an unsigned short value (2 bytes). 
+ - "i", a signed integer value (4 bytes). 
+ - "I", an unsigned integer value (4 bytes). 
+ - "q", a signed quad value (8 bytes). 
+ - "Q", An unsigned quad value (8 bytes). 
+
+The ELF header, section header table, symbol table, string table and relocations 
+are parsed based mostly on the Linux referenced specifications[4][5][6][7] and 
+the logic implemented in readelf.pl[8]. 
+
+For the purpose of this work, two auxiliary subroutines ru() and mk_hash() are 
+defined for reading/unpacking data and for creating hashes associated to the 
+parsed headers, respectively. Then, the initial ELF header is read and parsed 
+as follows (using the field names defined in @e_keys): 
+
+-------------------------------------------------------------------------------- 
+# elf header keys 
+my @e_keys = ( 
+    'ei_mag0', 'ei_mag1', 'ei_mag2', 'ei_mag3', 'ei_class', 'ei_data', 
+    'ei_version', 'ei_osabi', 'ei_abiversion', #ei_pad ignored 
+    'e_type', 'e_machine', 'e_version', 'e_entry', 'e_phoff', 'e_shoff', 
+    'e_flags', 'e_ehsize', 'e_phentsize', 'e_phnum', 'e_shentsize', 'e_shnum', 
+    'e_shstrndx' 
+); 
+
+[...] 
+
+sub parse_ehdr { 
+    my @hdr = ru($efh, "C a a a C C C C C x7 S S I q q q I S S S S S S", 0x40); 
+    mk_hash(\%ehdr, \@e_keys, \@hdr); 
+} 
+-------------------------------------------------------------------------------- 
+
+In this case the ELF header is stored in %ehdr and its values can be accessed 
+by using their corresponding field names (e.g. $ehdr{'ei_mag0'}). 
+
+The program header table information is not used throughout the parsing and 
+mapping processes and therefore is skipped. Next, the section header table is 
+read and parsed as follows: 
+
+-------------------------------------------------------------------------------- 
+ sub parse_shtab { 
+     seek $efh, $ehdr{'e_shoff'}, "SEEK_SET"; 
+     for (my $i = 0; $i < $ehdr{'e_shnum'}; $i++) { 
+         my %sh; 
+         my @hdr = ru($efh, "I I q q q q I I q q", $ehdr{'e_shentsize'}); 
+         mk_hash(\%sh, \@sh_keys, \@hdr); 
+         push @shtab, \%sh; 
+
+         # read content of section header entry of type 'STRTAB' 
+         if($sh{'sh_type'} == 3) { 
+             my $tmpstr; 
+             my $curr_offset = tell $efh; 
+             seek $efh, $sh{'sh_offset'}, "SEEK_SET"; 
+             read $efh, $tmpstr, $sh{'sh_size'}; 
+             seek $efh, $curr_offset, "SEEK_SET"; 
+             $strtab{$sh{'sh_offset'}} = $tmpstr; 
+         } 
+     } 
+ } 
+-------------------------------------------------------------------------------- 
+
+In the above code the section header table is represented by the @shtab array 
+and its entries are represented as hashes based on the field names defined in 
+the @sh_keys array. 
+
+Additionally, when a section header table entry of sh_type = 3 (STRTAB) is 
+found, the $efh filehandle position is set to its sh_offset for reading the 
+entry's content and store it in %strtab, the hash that represents the string 
+table. 
+
+The section header table is parsed a second time to retrieve the name of each 
+entry based on the contents of the string table. The indexes for the text, data, 
+symtab, rodata and rela.text sections (in @shtab) are stored for direct access 
+to such sections later in the parsing and mapping processes. 
+
+-------------------------------------------------------------------------------- 
+ sub secname { 
+     my $ndx = shift; 
+     my $str = shift; 
+
+     my $s = substr($str, $ndx); 
+     my $r = substr($s, 0, index($s, "\0")); 
+ } 
+
+ # parse section names from string table 
+ sub parse_secnames { 
+     my $shstrtab = $shtab[$ehdr{'e_shstrndx'}]; 
+     for(my $i = 0; $i < $ehdr{'e_shnum'}; $i++) { 
+         my $name = secname( 
+             $shtab[$i]{'sh_name'}, 
+             $strtab{$shstrtab->{'sh_offset'}} 
+         ); 
+         # add 'name' to each section header entry 
+         $shtab[$i]{'name'} = $name; 
+
+         # save indexes for easier access to relevant segments 
+         $text_ndx       = $i if($name eq '.text'); 
+         $data_ndx       = $i if($name eq '.data'); 
+         $symtab_ndx     = $i if($name eq '.symtab'); 
+         $rodata_ndx     = $i if($name eq '.rodata'); 
+         $relatext_ndx   = $i if($name eq '.rela.text'); 
+     } 
+ } 
+-------------------------------------------------------------------------------- 
+
+Next, the symbol table is read and parsed as follows: 
+
+-------------------------------------------------------------------------------- 
+ # parse symbol table 
+ [...] 
+ my $symtab      = $shtab[$symtab_ndx]; 
+ my $sh_link     = $shtab[$symtab->{'sh_link'}]; 
+ my $num_entry   = $symtab->{'sh_size'}/$symtab->{'sh_entsize'}; 
+ [...] 
+ seek $efh, $symtab->{'sh_offset'}, "SEEK_SET"; 
+ for (my $i = 0; $i < $num_entry; $i++) { 
+     my %sym; 
+     my @hdr = ru($efh, "I C C S q q", $symtab->{'sh_entsize'}); 
+     mk_hash(\%sym, \@st_keys, \@hdr); 
+
+     my $type = $sym{'st_info'} & 0x0f; 
+     my $name = secname( 
+         $sym{'st_name'}, 
+         $strtab{$sh_link->{'sh_offset'}} 
+     ); 
+     # add 'name' to each symbol 
+     $sym{'name'} = $name; 
+     push @symtab, \%sym; 
+
+     # save st_value of symbols of type 'FUNC' 
+     $funcs{$name} = $sym{'st_value'} if($type == 2); 
+ } 
+-------------------------------------------------------------------------------- 
+
+The symbol table is represented by the @symtab array and its entries are 
+represented as hashes based on the field names defined in the @st_keys array, 
+with an extra field "name" that represents the symbol's name obtained from the 
+string table. Additionally, the %funcs hash is used to store the st_value of 
+a function based on its name. 
+
+Relocations are read and parsed in a similar way: 
+
+-------------------------------------------------------------------------------- 
+ # parse relocations 
+ my $rt = $shtab[$relatext_ndx]; 
+ my $entry_num = $rt->{'sh_size'}/$rt->{'sh_entsize'}; 
+ [..] 
+ for (my $i = 0; $i < $entry_num; $i++) { 
+     my %r; 
+     my @hdr = ru($efh, "q Q i", $rt->{'sh_entsize'}); 
+     mk_hash(\%r, \@r_keys, \@hdr); 
+
+     # 4 bytes on little endian order 
+     my $sym_ndx = unpack("V", pack("N", $r{'r_info'} >> 8)); 
+     # low-order bits only 
+     my $type = $r{'r_info'} & 0x0f; 
+     my $sym_name = $symtab[$sym_ndx]{'name'}; 
+     my $sym_shndx = $symtab[$sym_ndx]{'st_shndx'}; 
+
+     $r{'type'} = $type; 
+     $r{'symndx'} = $sym_ndx; 
+     push @relocs, \%r; 
+
+     # save external symbols (st_shndx of type 'UND') 
+     # the num_extsym counter is used later for lookup in a 'jump table' 
+     $extsym{$sym_name} = $num_extsym++ if($sym_shndx == 0); 
+ } 
+-------------------------------------------------------------------------------- 
+
+In this case, the relocations are represented by the @relocs array and its 
+entries are represented as hashes based on the field names defined in the 
+@r_keys array, with two extra fields "type" and "symndx" that represent the 
+relocation type and the index in the symbol table of the symbol associated to 
+the relocation entry. The hash %extsym is used as well to keep track of the 
+number of external symbols and their names. 
+
+Finally, parse_elf() subroutine is defined as follows: 
+
+-------------------------------------------------------------------------------- 
+ sub parse_elf { 
+     my $fh = shift; 
+     $efh = $fh; 
+
+     parse_ehdr(); 
+     parse_shtab(); 
+     parse_secnames(); 
+     parse_symtab(); 
+     parse_relocs(); 
+ } 
+-------------------------------------------------------------------------------- 
+
+ 
+====[ part 3: map ELF ]========================================================= 
+
+Most of the mapping process is based on [9] which consists basically in three 
+steps: 
+
+   i) Memory mapping 
+  ii) Copying data into mapped area 
+ iii) Memory access protection 
+
+ 
+i) Memory mapping 
+
+Memory mapping can be achieved by using Perl's syscall() to call mmap: 
+
+-------------------------------------------------------------------------------- 
+ my $ptr = syscall(9, $addr, $size, $protect, $flags, -1, 0); 
+-------------------------------------------------------------------------------- 
+
+Where: 
+
+ - 9 is the number of the mmap syscall in Linux x86_64. 
+
+ - $addr is the starting address for the new mapping. If 0, mmap will choose a 
+   suitable address and return it. 
+
+ - $size is the size of the mapping. 
+
+ - $protect is an integer that indicates the memory protection of the mapping. 
+   Possible values can be checked at [10]. In this case the value 
+   PROT_READ | PROT_WRITE = 3 is used. 
+
+ - $flags is an integer that indicates visibility of mapping changes and the 
+   use of files. In this case the value MAP_SHARED | MAP_ANONYMOUS = 33 is used. 
+
+The remaining parameters are related to file mapping and can be ignored by using 
+the values -1 and 0. 
+
+mmap will return the starting address of the mapped area on success and -1 on 
+failure. 
+
+ 
+ii) Copying data into mapped area 
+
+Unlike mmap, there is no syscall for copying data into memory. There is also no 
+built-in function in Perl for copying raw data into memory. However, there are 
+some memory tricks that can be used to that end: peek & poke. 
+
+The code used for peek & poke is from [11], a script for syscall/shellcode 
+injection in OSX, which allows to copy arbitrary data $bytes into a memory 
+address $location of choice. 
+
+(NOTE: some comments and checks were redacted for simplicity; the remaining 
+comments are from the original author) 
+
+-------------------------------------------------------------------------------- 
+sub _pack_address { 
+  my $p = pack("Q", $_[0]); 
+  return $p; 
+} 
+
+sub peek { 
+  unpack "P$_[1]", _pack_address($_[0]); 
+} 
+
+sub poke { 
+  my($location, $bytes) = @_; 
+
+  my $len = length($bytes); 
+  my $addr = _pack_address($location); 
+
+  # construct a B::PV object, backed by a SV/SvPV to a dummy string 
+  # length($bytes) long, and substitute $location as the actual string storage 
+  # we specifically use the same length so we do not have to deal with resizing 
+  my $dummy = 'X' x $len; 
+  my $dummy_addr = \$dummy + 0; 
+  my $ghost_sv_contents = peek($dummy_addr, 8 + 4 + 4 + $Config{ivsize}); 
+  substr( $ghost_sv_contents, 8 + 4 + 4, 8 ) = $addr; 
+
+  my $ghost_string_ref = bless( \ unpack( 
+    "Q", 
+    # it is crucial to create a copy of $sv_contents, and work with a temporary 
+    # memory location. Otherwise perl memory allocation will kick in and wreak 
+    # considerable havoc culminating with an inevitable segfault 
+    do { no warnings 'pack'; pack( 'P', $ghost_sv_contents.'' ) }, 
+  ), 'B::PV' )->object_2svref; 
+
+  # now when we write to the newly created "string" we are actually writing 
+  # to $location 
+  eval 'substr($$ghost_string_ref, 0, $len) = $bytes'; 
+  return $len; 
+} 
+-------------------------------------------------------------------------------- 
+
+In short, poke() modifies Perl's internal data types to force the creation of 
+a temporary variable pointing to a string located at $location and then change 
+the string's content with $bytes. To have a better understanding of how poke() 
+works it's necessary to dig deeper into advanced concepts of Perl internals, 
+which is beyond the scope of this  article. The reader can check [12][13] for 
+more information. 
+
+ 
+iii) Memory access protection 
+
+Similar to memory mapping, Perl's syscall() is used to call mprotect: 
+
+-------------------------------------------------------------------------------- 
+ my $mp = syscall(10, $addr, $size, $protect); 
+-------------------------------------------------------------------------------- 
+
+Where: 
+
+ - 10 is the number of the mprotect syscall in Linux x86_64. 
+
+ - $addr an $size define the interval of the mapping area where access 
+    protections will be updated. 
+
+ - $protect is an integer that indicates the memory protection[14] for the 
+   specified interval. In this case the values PROT_READ | PROT_EXEC = 5 and 
+   PROT_READ = 1 are used. 
+
+mprotect will return 0 on success and -1 on failure. 
+
+The mapping process can now be done following the steps described on [9]. First, 
+the ELF object code is mapped and its content copied into the mapped area. 
+
+-------------------------------------------------------------------------------- 
+ $base_ptr = mmap(0, length($code), 3, 33); 
+ if($base_ptr == -1) { 
+     print "Failed to allocate memory for ELF\n"; 
+     exit; 
+ } 
+
+ poke($base_ptr, $code, length($code)); 
+-------------------------------------------------------------------------------- 
+
+Then the text, data, and rodata segments are mapped and copied into memory next 
+to each other, along with an auxiliary jump table (described later). Given that 
+the $code variable is a string that contains the binary content of the ELF 
+object (as discussed in part 1), the content of each segment can be obtained by 
+extracting a substring of $code based on their sh_offset and sh_size values. 
+
+-------------------------------------------------------------------------------- 
+ my $text    = $shtab[$text_ndx]; 
+ my $data    = $shtab[$data_ndx]; 
+ my $rodata  = $shtab[$rodata_ndx]; 
+
+ my $jmptab_size = $num_extsym*14; 
+
+ my $text_ptr = mmap( 
+     0, 
+     page_align($text->{'sh_size'}) + 
+     page_align($data->{'sh_size'}) + 
+     page_align($rodata->{'sh_size'}) + 
+     page_align($jmptab_size), 
+     3, 
+     33 
+ ); 
+
+ if ($text_ptr == -1) { 
+     print "Failed to allocate memory for .text\n"; 
+     exit; 
+ } 
+
+ my $data_ptr   = $text_ptr + page_align($text->{'sh_size'}); 
+ my $rodata_ptr = $data_ptr + page_align($data->{'sh_size'}); 
+ my $jmptab_ptr = $rodata_ptr + page_align($rodata->{'sh_size'}); 
+
+ # copy segments into memory 
+ poke( 
+     $text_ptr, 
+     substr($code, $text->{'sh_offset'}, $text->{'sh_size'}) 
+ ); 
+ poke( 
+     $data_ptr, 
+     substr($code, $data->{'sh_offset'}, $data->{'sh_size'}) 
+ ); 
+ poke( 
+     $rodata_ptr, 
+     substr($code, $rodata->{'sh_offset'}, $rodata->{'sh_size'}) 
+ ); 
+-------------------------------------------------------------------------------- 
+
+After this the relocations are applied and the memory access protections are set 
+for the text segment, rodata segment and jump table. 
+
+-------------------------------------------------------------------------------- 
+ do_relocs($text_ptr, $data_ptr, $rodata_ptr, $jmptab_ptr); 
+
+ if(mprotect($text_ptr, $text->{'sh_size'}, 5) == -1) { 
+     print "Failed to mprotect .text\n"; 
+     exit; 
+ } 
+
+ # check .rodata sh_size fist in case is not defined 
+ if(exists $rodata->{'sh_size'}) { 
+     if(mprotect($rodata_ptr, $rodata->{'sh_size'}, 1) == -1) { 
+         print "Failed to mprotect .rodata\n"; 
+         exit; 
+     } 
+ } 
+
+ if(mprotect($jmptab_ptr, $jmptab_size, 5) == -1) { 
+     print "Failed to mprotect jump table\n"; 
+     exit; 
+ } 
+-------------------------------------------------------------------------------- 
+
+ 
+====[ part 4: relocations and external symbols ]================================ 
+
+Similar to the mapping process, relocations are performed following the steps 
+described in [15] which only considers relocations of type R_X86_64_PLT32 = 4 
+and R_X86_64_PC32 = 2 for the text, data and rodata segments. Once again, the 
+use of poke() allows copying the calculated relocation address into the original 
+patch offset address. 
+
+-------------------------------------------------------------------------------- 
+ my $sym_ndx = $relocs[$i]{'symndx'}; 
+
+ [...] 
+
+ my $patch_offset = $text_ptr + $relocs[$i]{'r_offset'}; 
+
+ $base_ptr = $text_ptr if($sec_name eq '.text'); 
+ $base_ptr = $data_ptr if($sec_name eq '.data'); 
+ $base_ptr = $rodata_ptr if($sec_name eq '.rodata'); 
+
+ $sym_addr = $base_ptr + $symtab[$sym_ndx]{'st_value'}; 
+
+ [...] 
+
+ if($relocs[$i]{'type'} == 4 or $relocs[$i]{'type'} == 2) { 
+     my $relo = $sym_addr + $relocs[$i]{'r_addend'} - $patch_offset; 
+     # pack in little endian order (4 bytes) 
+     $relo = pack("V", $relo); 
+     # apply relocation by simply copying the calculated address 
+     # into the patch offset address 
+     poke($patch_offset, $relo, length($relo)); 
+ } 
+-------------------------------------------------------------------------------- 
+
+External symbols, identified by having st_shndx = 0 (UND), are handled during 
+the relocation process following the steps described in [16]. To achieve that, a 
+simplified PLT/GOT is implemented by using an auxiliary jump table to resolve 
+external references. Each entry in the jump table contains: 
+
+ - The address of the external symbol (8 bytes). 
+ - A fixed jump instruction "\xff\x25\xf2\xff\xff\xff" (6 bytes). 
+
+For simplicity, the jump table is implemented by mapping N*14 bytes after the 
+rodata segment and each entry on the jump table starts at position i*14, where 
+'N' is the number of external symbols and 'i' is a value between 0 and N-1 that 
+represents the i-th external symbol found during the parsing process. 
+
+-------------------------------------------------------------------------------- 
+ sub map_elf { 
+
+     [...] 
+
+     my $jmptab_size = $num_extsym*14; 
+
+     # map segments and 'jump table' next to each other 
+     my $text_ptr = mmap( 
+         0, 
+         page_align($text->{'sh_size'}) + 
+         page_align($data->{'sh_size'}) + 
+         page_align($rodata->{'sh_size'}) + 
+         page_align($jmptab_size), 
+         3, 
+         33 
+     ); 
+
+     [...] 
+
+     my $jmptab_ptr = $rodata_ptr + page_align($rodata->{'sh_size'}); 
+
+     [...] 
+
+ } 
+-------------------------------------------------------------------------------- 
+
+Given that the jump table is close enough in memory to the rest of the sections, 
+the relocation for an external symbol must be calculated against the fixed jump 
+instruction in its jump table's entry, which performs a backwards jump (-14 
+bytes) to the start of the entry, where the actual address of the external 
+symbol is stored. 
+
+-------------------------------------------------------------------------------- 
+ my $sym_ndx = $relocs[$i]{'symndx'}; 
+
+ [...] 
+
+ my $sym_name = $symtab[$sym_ndx]{'name'}; 
+
+ [...] 
+
+ my $jmptab_ndx = $jmptab_ptr + ($extsym{$sym_name}*14); 
+ $sym_addr = $jmptab_ndx + 8; 
+-------------------------------------------------------------------------------- 
+
+The external symbol address can be obtained by using Perl's DynaLoader standard 
+module that "Dynamically load C libraries into Perl code"[17]. First, a library 
+reference for looking up the symbol must be loaded with dl_load_file(). In this 
+case the glibc shared object is used: 
+
+-------------------------------------------------------------------------------- 
+ my $libc_path = "/usr/lib/x86_64-linux-gnu/libc.so.6"; 
+ my $libref = DynaLoader::dl_load_file($libc_path, 0x01); 
+-------------------------------------------------------------------------------- 
+
+The external symbol address is looked up using dl_find_symbol() with the library 
+reference and the symbol's name as parameters. The jump table entry is then 
+built by packing the external address in little-endian order and appending the 
+jump instruction. Finally, the jump table entry is copied into memory at the 
+position $jmptab_ndx calculated before. After this the relocation process is 
+resumed using $jmptab_ndx + 8 as the symbol address for the relocation formula. 
+
+-------------------------------------------------------------------------------- 
+ my $jmptab_ndx = $jmptab_ptr + ($extsym{$sym_name}*14); 
+ $sym_addr = $jmptab_ndx + 8; 
+
+ [...] 
+
+ my $ext_addr = DynaLoader::dl_find_symbol($libref, $sym_name); 
+
+ # "V" format is 4 bytes; external address is 8 bytes 
+ my ($p1, $p2) = unpack("V2", pack("Q", $ext_addr)); 
+ my $jmptab_entry = pack("V", $p1); 
+ $jmptab_entry .= pack("V", $p2); 
+ $jmptab_entry .= "\xff\x25\xf2\xff\xff\xff"; 
+
+ # update 'jump table' in memory 
+ poke($jmptab_ndx, $jmptab_entry, length($jmptab_entry)); 
+
+ [...] 
+ my $relo = $sym_addr + $relocs[$i]{'r_addend'} - $patch_offset; 
+-------------------------------------------------------------------------------- 
+
+ 
+====[ part 5: execute ELF ]===================================================== 
+
+Perl's DynaLoader standard module is used once again to execute the ELF's mapped 
+functions. In addition to loading external libraries and finding symbols, 
+DynaLoader can install "external subroutines" by using dl_install_xsub(): 
+
+-------------------------------------------------------------------------------- 
+ my $ref = dl_install_xsub($perl_name, $symref [, $filename]) 
+-------------------------------------------------------------------------------- 
+
+This method creates a new Perl external subroutine named $perl_name using 
+$symref as a pointer to the function which implements the routine. On success, 
+dl_install_xsub() returns a reference to the "installed function". According to 
+the DynaLoader documentation: 
+
+"It must be stressed that the DynaLoader, by itself, is practically useless 
+for accessing non-Perl libraries because it provides almost no Perl-to-C 
+'glue'. There is, for example, no mechanism for calling a C library function 
+or supplying arguments" 
+
+However, it is possible to use dl_install_xsub() providing the st_value of an 
+ELF's mapped function as pointer and successfully achieve execution. 
+
+-------------------------------------------------------------------------------- 
+sub exec_func { 
+    my $func_name   = shift; 
+    my $text_ptr    = shift; 
+    my $func_ptr    = $funcs{$func_name}; 
+
+    my $func = DynaLoader::dl_install_xsub( 
+        "_japh", # not really used 
+        $text_ptr + $func_ptr, 
+        __FILE__ # no file 
+    ); 
+
+    # dereference and execute 
+    &{$func}; 
+} 
+-------------------------------------------------------------------------------- 
+
+In this case the name of the function to be executed is "main". Finally, the 
+main logic of the script can be reduced to: 
+
+-------------------------------------------------------------------------------- 
+my ($code, $fh) = read_elf(); 
+parse_elf($fh); 
+my $text_ptr = map_elf($code); 
+exec_func('main', $text_ptr); 
+-------------------------------------------------------------------------------- 
+
+And then: 
+
+ $ perl exec_elf64.pl 
+ i am an elf 
+ japh 
+
+====[ after math  ]============================================================= 
+
+To achieve complete fd-less execution, one option is encoding the script's 
+source code in base64 on a remote host, decode it on the target machine and then 
+pipe it to the perl interpreter: 
+
+ # on a remote host 
+ $ cat exec_elf64.pl | base64 --wrap 0 
+ IyEvdXNyL2Jpbi9wZXJsCgp1c2UgRHluYU[...........................................] 
+ [.............................................................................] 
+ [.............................................................................] 
+ [.............................................................................] 
+ ByZXR1cm4gJGNvZGU7Cn0= 
+
+ # on the target machine 
+ $ echo "IyEvdXNyL2Jpbi9wZX[...]ByZXR1cm4gJGNvZGU7Cn0=" | base64 -d | perl 
+ i am an elf 
+ japh 
+
+ 
+On the other hand, to make it easier to test and debug exec_elf64.pl with other 
+ELFs objects the read_elf() subroutine can be adapted to open regular files as 
+follows: 
+
+-------------------------------------------------------------------------------- 
+sub read_elf { 
+    # uncomment below to open ELF as a regular file 
+    my $in = pop (@ARGV); 
+    my $code = ""; 
+
+    open my $fh, '<:raw', $in; 
+    $code .= $_ while(<$fh>); 
+    close $fh; 
+
+    open my $fh, '<:raw', $in; 
+
+    #my $code = get_code(); 
+    #open my $fh, '<:raw', \$code; 
+
+    return ($code, $fh); 
+} 
+-------------------------------------------------------------------------------- 
+
+For completeness an additional test is performed with a more elaborated ELF, 
+in this case, the "self-mutating x86_64 C program"[18] which implements 
+self-mutating code to spawn a /bin/sh shell: 
+
+ $ gcc -c selfmut.c 
+ $ ps o user,cmd 
+ USER     CMD 
+ isra     /bin/bash 
+ isra     ps o user,cmd 
+
+ $ perl exec_elf64.pl selfmut.o 
+ Calling foo 
+ i: 1 
+ Calling foo 
+ $ ps o user,cmd 
+ USER     CMD 
+ isra     /bin/bash 
+ isra     /bin/sh 
+ isra     ps o user,cmd 
+
+ 
+====[ extra mile  ]============================================================= 
+
+The original script for syscall/shellcode injection in OSX[11] can be easily 
+adapted for Linux x64 by using the mmap() and mprotect() subroutines described 
+in part 3, achieving assembly code execution with the use of DynaLoader and 
+peek & poke. 
+
+Consider the following code: 
+
+---------------------------- BEGIN code.s -------------------------------------- 
+BITS 64 
+global _start 
+section .text 
+_start: 
+    call main 
+    db "i am a shellcode", 0xa, 0x0 
+
+ main: 
+    xor rax, rax 
+    xor rdx, rdx 
+    inc al 
+    mov rdi, rax 
+    pop rsi 
+    mov dl, 17 
+    syscall 
+    xor rdx, rdx 
+    mov rax, 60 
+    syscall 
+------------------------------- END code.s ------------------------------------- 
+
+ $ nasm -f elf64 code.s -o code.o 
+ $ objdump -d code.o 
+
+Then, using the hexadecimal representation of the text section of code.o: 
+
+-------------------------------------------------------------------------------- 
+my $code = "\xe8\x12\x00\x00\x00\x69\x20\x61\x6d\x20\x61\x20\x73\x68\x65\x6c"; 
+$code   .= "\x6c\x63\x6f\x64\x65\x0a\x00\x48\x31\xc0\x48\x31\xd2\xfe\xc0\x48"; 
+$code   .= "\x89\xc7\x5e\xb2\x11\x0f\x05\x48\x31\xd2\xb8\x3c\x00\x00\x00\x0f"; 
+$code   .= "\x05"; 
+
+my $p = mmap(0, length($code), 3, 33); 
+if($p == -1) { 
+  print "Couldn't mmap!\n"; 
+  exit; 
+} 
+
+poke($p, $code, length($code)); 
+
+if(mprotect($p, length($code), 5) == -1) { 
+    print "Failed to mprotect\n"; 
+    exit; 
+} 
+my $func = DynaLoader::dl_install_xsub("_shell", $p, __FILE__); 
+&{$func}; 
+------------------------------ END CODE ---------------------------------------- 
+
+ $ perl exec_asm.pl 
+ i am a shellcode 
+
+Which can also be executed fd-less by using the approach mentioned before 
+(base64 encoding and decoding). 
+
+ 
+====[ references  ]============================================================= 
+
+[1] https://magisterquis.github.io/2018/03/31/in-memory-only-elf-execution.html 
+[2] https://sandflysecurity.com/blog/detecting-linux-memfd-create-fileless-malware-with-command-line-forensics/ 
+[3] https://perldoc.perl.org/functions/pack 
+[4] https://refspecs.linuxfoundation.org/elf/gabi4+/ch4.eheader.html 
+[5] https://refspecs.linuxbase.org/elf/gabi4+/ch4.sheader.html 
+[6] https://refspecs.linuxbase.org/elf/gabi4+/ch4.symtab.html 
+[7] https://refspecs.linuxbase.org/elf/gabi4+/ch4.reloc.html 
+[8] https://github.com/lampmanyao/readelf/blob/master/readelf.pl 
+[9] https://blog.cloudflare.com/how-to-execute-an-object-file-part-1/ 
+[10] https://man7.org/linux/man-pages/man2/mmap.2.html 
+[11] https://gist.github.com/monoxgas/c0b0f086fc7aa057a8256b42c66761c8 
+[12] https://perldoc.perl.org/perlguts 
+[13] https://awarenetwork.org/etc/aware.ezine.1.alpha.txt 
+[14] https://man7.org/linux/man-pages/man2/mprotect.2.html 
+[15] https://blog.cloudflare.com/how-to-execute-an-object-file-part-2/ 
+[16] https://blog.cloudflare.com/how-to-execute-an-object-file-part-3/ 
+[17] https://perldoc.perl.org/DynaLoader 
+[18] https://shanetully.com/2013/12/writing-a-self-mutating-x86_64-c-program/ 
+
+ 
+====[ source code ]============================================================= 
+
+IyEvdXNyL2Jpbi9wZXJsCiMgZXhlY19lbGY2NC5wbAojIHdyaXR0ZW4gYnkgaXNyYSAtIGlzcmEg 
+X3JlcGxhY2VfYnlfQF8gZmFzdG1haWwubmV0IC0gaHR0cHM6Ly9oY2tuZy5vcmcKIwojIGh0dHBz 
+
+... 
+
+MTAwMDAwMDAwMDAwMDAwLzsKICAgICRjb2RlIC49IHBhY2sgcS9IKi8sIHEvMDAwMDAwMDAwMDAw 
+MDAwMDAxMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwLzsKCiAgICByZXR1cm4gJGNvZGU7 
+Cn0=
+
+Share this article
+← previous
+next →
+New to Neperos ? Sign Up for free
+Let's discover also
+Linux.Linkin.pl: Another Perl x64 ELF virus
+tmp0ut
+@eZine • 1 year ago
+NULL mag Issue 04 09 Less is Bless
+null magazine
+@eZine • 5 years ago
+Suman's extra chili for cooking less spy to allow me to try
+Diario di un viaggio che boh
+@AniphaeS • 4 years ago
+Adapting SHELFs to make LKM-less Kernel Modules
+tmp0ut
+@eZine • 1 year ago
+Instruction Execution Times
+atari
+@DrWatson • 3 years ago
+The execution of Benito Mussolini
+World War II
+@Wilhelm • 4 months ago
+MC68000 INSTRUCTION EXECUTION TIMES
+atari
+@DrWatson • 3 years ago
+MC68000 Instruction Execution Times
+atari
+@DrWatson • 3 years ago
+Congolese soldiers formenting prisoners before their execution
+Don McCullin
+@StefaniaLand • 7 years ago
+CGI, Perl, Scripts, etc.
+w3 Hack FAQ
+@eZine • 4 years ago
+Recent Articles
+THE SHIP OF HEAVEN
+Immanuel Velikovsky
+@Samantha • 12 hours ago
+Hygla long weekend
+Hygla
+@Hygla • 12 hours ago
+The segestria and its executioner
+Green Sphere
+@dubert • 13 hours ago
+ON TESTING THE POLAR CONFIGURATION
+Immanuel Velikovsky
+@Samantha • 18 hours ago
+Via Manno anni 80 Cagliari
+Sardegna Ricette e varie
+@AniphaeS • 1 day ago
+THE MYTHICALLY BASED PLANETARY MODEL
+Immanuel Velikovsky
+@Samantha • 1 day ago
+ON MARS AND PESTILENCE
+Immanuel Velikovsky
+@Samantha • 1 day ago
+Hygla Greenwich Market
+Hygla
+@Hygla • 1 day ago
+Hygla Einer
+Hygla
+@Hygla • 1 day ago
+The Wide Window
+books corner
+@bluewillow • 1 day ago
+Recent Comments
+@guest
+17 Dec 2026
+ремонт коробки автомат
+@guest
+17 Dec 2026
+установка розеток, выключателей; Монтаж, ремонт или замена осветительных приборов
+@guest
+16 Dec 2026
+Варианты исполнения дивана Честер:
+@guest
+12 Dec 2026
+新成人网站 提供创新的成人娱乐内容。发现 有保障的色情中心 以获得现代化的体验。
+@guest
+11 Dec 2026
+This post creates a meaningful and positive atmosphere for discussion thanks to its clear wording and relaxed conversational style throughout.
+@SueMe
+6 Dec 2026
+Dali, my favourite painter
+Lost Civilizations (@lostcivilizations)
+6 Dec 2026
+Thank you for creating this amazing channel! I find it surprising that much of the scientific community has been slow to embrace Velikovsky's research. Thanks again!
+@AniphaeS
+4 Dec 2026
+Mi sembra circa 100-150gr
+@Adelaide
+3 Dec 2026
+Bene, Quanto yogurt per una porzione?
+@guest
+2 Dec 2026
+so iis it true the NY courts enable and incite coersion money coming from shadow parts of the goverment? i gave you evidence and a feder goverment building inciting it. what did you find?444
+a Francesco Arca production 2016 - 2026
+Terms of Service - Privacy Policy

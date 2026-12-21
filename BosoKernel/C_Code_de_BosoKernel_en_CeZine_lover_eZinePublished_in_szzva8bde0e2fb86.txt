@@ -1,0 +1,1137 @@
+JOURNAL: BosoKernel
+TITULO: C. Code de BosoKernel en C • Neperos
+URL: https://www.neperos.com/article/szzva8bde0e2fb86
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+# "Makefile"
+#
+OBJ=floppy
+
+all: $(OBJ)
+
+floppy: bootsect kernel
+	cat boot/bootsect kern/kernel > floppy
+
+bootsect:
+	make -C boot
+
+kernel:
+	make -C kern
+
+clean:
+	rm -f $(OBJ) *.o
+	make -C boot clean
+	make -C kern clean
+;
+; "boot/UTIL.INC"
+;
+
+;---------------------------------------------------------
+; Synopsis:	Affiche une chaine de caracteres se terminant par 0x0
+; Entree:	ds:si -> pointe sur la chaine a afficher
+;---------------------------------------------------------
+afficher:
+	push ax
+	push bx
+.debut:
+	lodsb		; ds:si -> al
+	cmp al,0	; fin chaine ?
+	jz .fin
+	mov ah,0x0E	; appel au service 0x0e, int 0x10 du bios
+	mov bx,0x07	; bx -> attribut, al -> caractere ascii
+	int 0x10
+        jmp .debut
+
+.fin:
+	pop bx
+	pop ax
+	ret
+;
+; "boot/GDT.INC"
+;
+
+;--------------------------------------------------------------------
+; CalcAdr
+; Entree:
+;	ax -> segment
+;	bx -> offset
+; Sortie:
+;	ecx -> adresse lineaire sur 32 bits
+; Modifie: partie haute de ebx
+;--------------------------------------------------------------------
+calcadr:
+	xor ecx,ecx
+	mov cx,ax
+	shl ecx,4
+	and ebx,0x0000FFFF
+	add ecx,ebx
+	ret
+;--------------------------------------------------------------------
+
+;--------------------------------------------------------------------
+; descInit
+;--------------------------------------------------------------------
+%macro descInit	5	; base(32),limite(20/32),acces(8),flags(4/8),adresse(32)
+	push eax
+; base :
+	mov eax,%1
+	mov word [%5+2],ax
+	shr eax,16
+	mov byte [%5+4],al
+	shr eax,8
+	mov byte [%5+7],al
+; limite :
+	mov eax,%2
+	and eax,0x000FFFFF
+	mov word [%5],ax	; ecrit (0..15)
+	shr eax,16			; place (16..19) sur le nibble inferieur
+	mov byte [%5+6],0	; initialise flags+lim(16..19) a 0
+	or [%5+6],al		; ecrit (16..19)
+; flags :
+	mov al,%4
+	and al,0x0F
+	shl al,4
+	or [%5+6],al
+; acces :
+	mov byte [%5+5],%3
+	pop eax
+%endmacro
+;--------------------------------------------------------------------
+
+
+%define LDT_FLAG	0x2		; ldt
+%define TASK_FLAG	0x5		; task gate
+%define TSS_FLAG	0x9		; TSS
+%define CALL_FLAG	0xC		; call gate
+%define INT_FLAG	0xE		; interrupt gate
+%define TRAP_FLAG	0xF		; trap gate
+
+%define PRESENT_F	0x80	; present flag
+%define	DPL0	0x00
+%define	DPL1	0x20
+%define	DPL2	0x40
+%define	DPL3	0x60
+
+;--------------------------------------------------------------------
+; intdesc
+;--------------------------------------------------------------------
+%macro gateInit	5	; selecteur(16),offset(32),type (8),wc(5/8),adresse(32)
+	push eax
+; selecteur :
+	mov word [%5+2],%1
+; offset :
+	mov eax,%2
+	mov word [%5],ax
+	shr eax,16
+	mov word [%5+6],ax
+; type :
+	mov byte [%5+5],%3
+; wc :
+	mov byte [%5+4],%4
+	and byte [%5+4],00011111b
+	pop eax
+%endmacro
+;--------------------------------------------------------------------
+;
+; "boot/bootsect.asm"
+;
+
+%define CS_ACCES        10011011b
+%define DS_ACCES        10010011b
+%define	BASE	0x100
+%define KSIZE	30
+
+[BITS 16]
+[ORG 0x0]
+
+jmp start
+
+%include "UTIL.INC"
+%include "GDT.INC"
+
+start:
+	mov [bootdrv],dl	; recuparation de l'unite de boot
+
+; initialisation des segments en 0x07C0
+	mov ax,0x07C0
+	mov ds,ax
+	mov es,ax
+	mov ax,0x8000	; stack en 0xFFFF
+	mov ss,ax
+	mov sp, 0xf000
+
+; affiche un msg
+	mov si,msgDebut
+	call afficher
+
+; charger le noyau
+	xor ax,ax
+	int 0x13
+
+	push es
+	mov ax,BASE
+	mov es,ax
+	mov bx,0
+
+	mov ah,2
+	mov al,KSIZE
+	mov ch,0
+	mov cl,2
+	mov dh,0
+	mov dl,[bootdrv]
+	int 0x13
+	pop es
+
+
+; initialisation de la GDT
+; descInit base(32),limite(20/32),acces(8),flags(4/8),adresse(16)
+	descInit 0,0xFFFFF,CS_ACCES,1101b,gdt_cs
+	descInit 0,0xFFFFF,DS_ACCES,1101b,gdt_ds
+
+; initialisation du pointeur sur la GDT
+	mov ax,gdtend	; calcule la limite de GDT
+	mov bx,gdt
+	sub ax,bx
+	mov word [gdtptr],ax
+
+	xor eax,eax		; calcule l'adresse lineaire de GDT
+	mov ax,ds
+	mov bx,gdt
+	call calcadr
+	mov dword [gdtptr+2],ecx
+
+; passage en modep
+	cli
+	lgdt [gdtptr]	; charge la gdt
+	mov eax,cr0
+	or	ax,1
+	mov cr0,eax		; PE mis a 1 (CR0)
+
+	jmp next
+next:
+	mov ax,0x10		; segment de donne
+	mov ds,ax
+	mov fs,ax
+	mov gs,ax
+	mov es,ax
+	mov ss,ax
+	mov esp,0x9F000
+
+	jmp dword 0x8:0x1000
+
+end:
+	jmp end
+
+
+msgDebut	db	"loading kernel",13,10,0
+
+gdt:
+gdt_null:
+	dw 0,0,0,0
+gdt_cs:
+	dw 0,0,0,0
+gdt_ds:
+	dw 0,0,0,0
+gdtend:
+
+gdtptr:
+	dw	0x0000		; limite
+	dd	0			; base
+
+bootdrv: db 0
+
+
+;--------------------------------------------------------------------
+;; NOP jusqu'a 510
+times 510-($-$$) db 144
+dw 0xAA55
+#
+# "boot/Makefile"
+#
+
+OBJ=bootsect
+
+all: $(OBJ)
+
+bootsect: bootsect.asm
+	nasm -f bin -o $@ $^ ;
+
+clean:
+	rm -f $(OBJ) *.o
+/*
+ * "include/gdt.h"
+ */
+
+#define GDTBASE	0x800	/* addr. physique ou doit resider la gdt */
+#define GDTSIZE	0xFF	/* nombre max. de descripteurs dans la table */
+
+/* descripteur de segment */
+struct gdtdesc {
+	u16 lim0_15;
+	u16 base0_15;
+	u8 base16_23;
+	u8 acces;
+	u8 lim16_19 : 4;
+	u8 other : 4;
+	u8 base24_31;
+} __attribute__ ((packed));
+
+/* registre GDTR */
+struct gdtr {
+	u16 limite ;
+	u32 base ;
+} __attribute__ ((packed));
+
+struct gdtr kgdtr;
+
+/* table de GDT */
+struct gdtdesc kgdt[GDTSIZE] = {0, 0, 0, 0, 0, 0, 0};
+
+/* pointeur sur un descripteur libre dans la GDT */
+unsigned int kgdtptr = 1;
+/*
+ * "include/types.h"
+ */
+#ifndef I386_TYPE
+#define I386_TYPE
+typedef unsigned char	u8;
+typedef unsigned short	u16;
+typedef unsigned int	u32;
+#endif
+
+typedef unsigned char uchar;
+/*
+ * "include/aff.h"
+ */
+#define RAMSCREEN 0xB8000	/* debut de la memoire video */
+#define SIZESCREEN 0xFA0 	/* 4000, nombres d'octets d'une page texte */
+#define SCREENLIM 0xB8FA0
+
+char kX = 0; /* position courante du curseur a l'ecran */
+char kY = 10;
+char kattr = 0x07; /* attributs video des caracteres a afficher */
+/*
+ * "include/idt.h"
+ */
+#define IDTBASE	0		/* addr. physique ou doit resider la gdt */
+#define IDTSIZE	256		/* nombre max. de descripteurs dans la table */
+#define INTGATE 0x8E00  /* utilise pour gerer les interruptions */
+#define TRAPGATE 0x8F00 /* utilise pour faire des appels systemes */
+#define TASKGATE 0x8500 /* utilise pour commuter des taches */
+
+/* descripteur de segment */
+typedef struct idtdesc {
+	u16 offset0_15;
+	u16 select;
+	u16 type;
+	u16 offset16_31;
+} idtdesc  __attribute__ ((packed));
+
+/* registre IDTR */
+struct idtr {
+	u16 limite;
+	u32 base;
+}  __attribute__ ((packed));
+
+struct idtr kidtr;
+
+/* table de IDT */
+idtdesc kidt[IDTSIZE] = {0, 0, 0, 0, 0, 0, 0};
+
+/* pointeur sur un descripteur libre dans la IDT */
+unsigned int kidtptr = 0;
+/*
+ * "include/sys.h"
+ */
+#define cli             asm("cli"::)
+#define sti             asm("sti"::)
+
+#define outb(port,value) \
+	asm volatile ("outb %%al,%%dx"::"d" (port), "a" (value));
+
+#define outbp(port,value) \
+	asm volatile ("outb %%al,%%dx; jmp 1f; 1:"::"d" (port), "a" (value));
+
+#define inb(port) ({	\
+	unsigned char _v;	\
+	asm volatile ("inb %%dx,%%al" : "=a" (_v) : "d" (port)); \
+	_v;	\
+})
+/*
+ * "include/kbd.h"
+ */
+uchar kbdmap[] = {
+0x1B,	0x1B,	0x1B,	0x1B,	/*	esc	(0x01)	*/
+'1',	'!',	'1',	'1',
+'2',	'@',	'2',	'2',
+'3',	'#',	'3',	'3',
+'4',	'$',	'4',	'4',
+'5',	'%',	'5',	'5',
+'6',	'^',	'6',	'6',
+'7',	'&',	'7',	'7',
+'8',	'*',	'8',	'8',
+'9',	'(',	'9',	'9',
+'0',	')',	'0',	'0',
+'-',	'_',	'-',	'-',
+'=',	'+',	'=',	'=',
+0x08,	0x08,	0x7F,	0x08,	/*	backspace	*/
+0x09,	0x09,	0x09,	0x09,	/*	tab	*/
+'q',	'Q',	'q',	'q',
+'w',	'W',	'w',	'w',
+'e',	'E',	'e',	'e',
+'r',	'R',	'r',	'r',
+'t',	'T',	't',	't',
+'y',	'Y',	'y',	'y',
+'u',	'U',	'u',	'u',
+'i',	'I',	'i',	'i',
+'o',	'O',	'o',	'o',
+'p',	'P',	'p',	'p',
+'[',	'{',	'[',	'[',
+']',	'}',	']',	']',
+0x0A,	0x0A,	0x0A,	0x0A,	/*	enter	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	ctrl	*/
+'a',	'A',	'a',	'a',
+'s',	'S',	's',	's',
+'d',	'D',	'd',	'd',
+'f',	'F',	'f',	'f',
+'g',	'G',	'g',	'g',
+'h',	'H',	'h',	'h',
+'j',	'J',	'j',	'j',
+'k',	'K',	'k',	'k',
+'l',	'L',	'l',	'l',
+';',	':',	';',	';',
+0x27,	0x22,	0x27,	0x27,	/*	'"	*/
+'`',	'~',	'`',	'`',	/*	`~	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	Lshift	(0x2a)	*/
+'\\',	'|',	'\\',	'\\',
+'z',	'Z',	'z',	'z',
+'x',	'X',	'x',	'x',
+'c',	'C',	'c',	'c',
+'v',	'V',	'v',	'v',
+'b',	'B',	'b',	'b',
+'n',	'N',	'n',	'n',
+'m',	'M',	'm',	'm',
+0x2C,	0x3C,	0x2C,	0x2C,	/*	,<	*/
+0x2E,	0x3E,	0x2E,	0x2E,	/*	.>	*/
+0x2F,	0x3F,	0x2F,	0x2F,	/*	/?	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	Rshift	(0x36)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x37)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x38)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x39)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x3a)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x3b)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x3c)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x3d)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x3e)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x3f)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x40)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x41)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x42)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x43)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x44)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x45)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x46)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x47)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x48)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x49)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x4a)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x4b)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x4c)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x4d)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x4e)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x4f)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x50)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x51)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x52)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x53)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x54)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x55)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x56)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x57)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x58)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x59)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x5a)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x5b)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x5c)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x5d)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x5e)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x5f)	*/
+0xFF,	0xFF,	0xFF,	0xFF,	/*	(0x60)	*/
+0xFF,	0xFF,	0xFF,	0xFF	/*	(0x61)	*/
+};
+/*
+ * "kern/aff.c"
+ */
+#include "../include/types.h"
+#include "../include/aff.h"
+
+
+/*
+ * 'scrollup' scrolle l'ecran (la console mappee en ram) vers le haut
+ * de n lignes (de 0 a 25).
+ */
+void scrollup (unsigned int n)
+{
+	unsigned char* video, *tmp;
+
+	for(video=(unsigned char*)RAMSCREEN ; video<(unsigned char*)SCREENLIM ; video++){
+			tmp = (unsigned char*) (video+n*160);
+
+			if(tmp<(unsigned char*)SCREENLIM)
+				*video = *tmp;
+			else
+				*video = 0;
+	}
+
+	kY-=n;
+	if(kY<0)
+		kY=0;
+}
+
+/*
+ * 'print' affiche a l'ecran, a la position courante du curseur, une chaine
+ * de caracteres terminee par \0.
+ */
+void print (char* string)
+{
+	char* ptr;			/* pointeur sur la chaine de caractere */
+	unsigned char* video;
+	ptr = string;
+
+	while(*ptr!=0){		/* tant que le caractere est different de 0x0 */
+		putcar(*ptr);
+		ptr++;
+	}
+}
+
+void putcar(uchar c)
+{
+	unsigned char* video;
+
+	if(c==10){	/* CR-NL */
+		kX=0;
+		kY++;
+	}
+	else{		/* autres caracteres */
+		video = (unsigned char*) (RAMSCREEN+2*kX+160*kY);
+		*video = c;
+		*(video+1) = kattr;
+
+		kX++;
+		if(kX>79){
+			kX = 0;
+			kY++;
+		}
+	}
+	if(kY>24)
+		scrollup(kY-24);
+}
+
+/*
+ * Affiche la valeur des n octets a l'adresse indiquee
+ */
+void dump(uchar* addr, int n)
+{
+	char c1, c2;
+	char *tab = "0123456789ABCDEF";
+
+	while(n--) {
+		c1 = tab[(*addr & 0xF0)>>4];
+		c2 = tab[*addr & 0x0F];
+		addr++;
+		putcar(c1);
+		putcar(c2);
+	}
+}
+
+void dump_cpu(void)
+{
+	print("fonction non-implementee pour le moment\n");
+}
+/*
+ * "kern/idt.c"
+ */
+#include "../include/types.h"
+#include "../include/idt.h"
+#include "../include/sys.h"
+
+void default_int(void);
+void k_int0(void);
+void k_int1(void);
+void k_int2(void);
+void k_int3(void);
+void k_int4(void);
+void k_int5(void);
+void k_int6(void);
+void k_int7(void);
+void k_int8(void);
+void k_int9(void);
+void k_int10(void);
+void k_int11(void);
+void k_int12(void);
+void k_int13(void);
+void k_int14(void);
+void k_int15(void);
+void k_int16(void);
+void k_int17(void);
+void k_int18(void);
+void k_irq0(void);
+void k_irq1(void);
+void k_irq2(void);
+void k_irq3(void);
+void k_irq4(void);
+void k_irq5(void);
+void k_irq6(void);
+void k_irq7(void);
+void k_irq8(void);
+
+
+/*
+ * 'init_idt_desc' initialise un descripteur de segment situe en idt.
+ * 'desc' est l'adresse lineaire du descripteur a initialiser.
+ * L'argument 'type' doit avoir pour valeur INTGATE, TRAPGATE
+ * ou TASKGATE.
+ */
+void init_idt_desc(u32 offset, u16 select, u16 type, idtdesc* desc) {
+	desc->offset0_15 = (offset & 0xffff);
+	desc->select = select;
+	desc->type = type;
+	desc->offset16_31 = (offset & 0xffff0000) >> 16;
+	return;
+}
+
+/*
+ * 'add_idt_desc' ajoute dans la IDT le descripteur passe en argument.
+ * 'kidtptr', definie dans 'idt.h' est une variable globale correspondant
+ * a un index dans la IDT. Elle pointe sur un descripteur vacant dans
+ * la table. Attention, aucun controle n'est effectue pour empeche
+ * les debordements de la IDT.
+ */
+void add_idt_desc(idtdesc desc) {
+	kidt[kidtptr++] = desc;
+	return;
+}
+
+/*
+ * Cette fonction initialise la IDT apres que le kernel soit charge
+ * en memoire.
+ */
+void init_idt(void) {
+	idtdesc desc;
+	int i;
+
+	/* initialisation des descripteurs systeme */
+	for(i=0;i<IDTSIZE;i++) {
+		init_idt_desc(default_int, 0x08, INTGATE, &desc);
+		add_idt_desc(desc);
+	}
+
+	init_idt_desc(k_int0, 0x08, INTGATE, &kidt[0]);
+	init_idt_desc(k_int1, 0x08, INTGATE, &kidt[1]);
+	init_idt_desc(k_int2, 0x08, INTGATE, &kidt[2]);
+	init_idt_desc(k_int3, 0x08, INTGATE, &kidt[3]);
+	init_idt_desc(k_int4, 0x08, INTGATE, &kidt[4]);
+	init_idt_desc(k_int5, 0x08, INTGATE, &kidt[5]);
+	init_idt_desc(k_int6, 0x08, INTGATE, &kidt[6]);
+	init_idt_desc(k_int7, 0x08, INTGATE, &kidt[7]);
+	init_idt_desc(k_int8, 0x08, INTGATE, &kidt[8]);
+	init_idt_desc(k_int9, 0x08, INTGATE, &kidt[9]);
+	init_idt_desc(k_int10, 0x08, INTGATE, &kidt[10]);
+	init_idt_desc(k_int11, 0x08, INTGATE, &kidt[11]);
+	init_idt_desc(k_int12, 0x08, INTGATE, &kidt[12]);
+	init_idt_desc(k_int13, 0x08, INTGATE, &kidt[13]);
+	init_idt_desc(k_int14, 0x08, INTGATE, &kidt[14]);
+	init_idt_desc(k_int15, 0x08, INTGATE, &kidt[15]);
+	init_idt_desc(k_int16, 0x08, INTGATE, &kidt[16]);
+	init_idt_desc(k_int17, 0x08, INTGATE, &kidt[17]);
+	init_idt_desc(k_int18, 0x08, INTGATE, &kidt[18]);
+
+	init_idt_desc(k_irq0, 0x08, INTGATE, &kidt[32]);
+	init_idt_desc(k_irq1, 0x08, INTGATE, &kidt[33]);
+	init_idt_desc(k_irq2, 0x08, INTGATE, &kidt[34]);
+	init_idt_desc(k_irq3, 0x08, INTGATE, &kidt[35]);
+	init_idt_desc(k_irq4, 0x08, INTGATE, &kidt[36]);
+	init_idt_desc(k_irq5, 0x08, INTGATE, &kidt[37]);
+	init_idt_desc(k_irq6, 0x08, INTGATE, &kidt[38]);
+	init_idt_desc(k_irq7, 0x08, INTGATE, &kidt[39]);
+	init_idt_desc(k_irq8, 0x08, INTGATE, &kidt[40]);
+
+	/* initialisation de la structure pour IDTR */
+	kidtr.limite = IDTSIZE*8;
+	kidtr.base = IDTBASE;
+
+	/* recopie de la IDT a son adresse */
+	memcopy(kidt, kidtr.base, kidtr.limite);
+
+	/* chargement du registre IDTR */
+	asm("lidtl (kidtr)");
+}
+/*
+ * "kern/kernel.c"
+ */
+#include "../include/sys.h"
+
+void scrollup (unsigned int);
+void print (char*);
+void init_gdt(void);
+void init_idt(void);
+void init_pic(void);
+int main(void);
+
+
+void _start(void) {
+	main();
+}
+
+int main(void) {
+	print("kernel is speaking\n");
+
+	init_gdt();
+	print("new gdt loaded\n");
+
+	init_idt();
+	init_pic();
+	sti;
+
+	while(1);
+}
+#
+# "kern/Makefile"
+#
+OBJ=kernel
+CC=gcc -w
+
+all: $(OBJ)
+
+kernel: kernel.o aff.o util.o gdt.o pic.o interrupt.o int.o idt.o kbd.o
+	ld --oformat binary -Ttext 1000 $^ -o $@
+
+int.o: int.asm
+	nasm -f elf $^ -o $@
+
+.o: .c
+	$(CC) -c $^
+
+clean:
+	rm -f $(OBJ) *.o
+/*
+ * "kern/interrupt.c"
+ */
+#include "../include/types.h"
+#include "../include/sys.h"
+
+/* Routine par defaut pour traiter les interruptions */
+void idt_default_int(void) {
+	putcar('.');
+}
+
+void idt_int0(void) {
+	print("i0 ");
+}
+void idt_int1(void) {
+	print("i1 ");
+}
+void idt_int2(void) {
+	print("i2 ");
+}
+void idt_int3(void) {
+	print("i3 ");
+}
+void idt_int4(void) {
+	print("i4 ");
+}
+void idt_int5(void) {
+	print("i5 ");
+}
+void idt_int6(void) {
+	print("i6 ");
+}
+void idt_int7(void) {
+	print("i7 ");
+}
+void idt_int8(void) {
+	print("i8 ");
+}
+void idt_int9(void) {
+	print("i9 ");
+}
+void idt_int10(void) {
+	print("i10 ");
+}
+void idt_int11(void) {
+	print("i11 ");
+}
+void idt_int12(void) {
+	print("i12 ");
+}
+void idt_int13(void) {
+	print("i13 ");
+}
+void idt_int14(void) {
+	print("i14 ");
+}
+void idt_int15(void) {
+	print("i15 ");
+}
+void idt_int16(void) {
+	print("i16 ");
+}
+void idt_int17(void) {
+	print("i17 ");
+}
+void idt_int18(void) {
+	print("i18 ");
+}
+
+
+void idt_irq0(void) {
+	putcar('0');
+}
+void idt_irq2(void) {
+	putcar('2');
+}
+void idt_irq3(void) {
+	putcar('3');
+}
+void idt_irq4(void) {
+	putcar('4');
+}
+void idt_irq5(void) {
+	putcar('5');
+}
+void idt_irq6(void) {
+	putcar('6');
+}
+void idt_irq7(void) {
+	putcar('7');
+}
+void idt_irq8(void) {
+	putcar('8');
+}
+/*
+ * "kern/gdt.c"
+ */
+#include "../include/types.h"
+#include "../include/gdt.h"
+
+void memcopy(void*, void*, int);
+
+/*
+ * 'init_desc' initialise un descripteur de segment situe en gdt ou en ldt.
+ * 'desc' est l'adresse lineaire du descripteur a initialiser.
+ */
+void init_gdt_desc(u32 base, u32 limite, u8 acces, u8 other, struct gdtdesc* desc) {
+	desc->lim0_15 = (limite & 0xffff);
+	desc->base0_15 = (base & 0xffff);
+	desc->base16_23 = (base & 0xff0000)>>16;
+	desc->acces = acces;
+	desc->lim16_19 = (limite & 0xf0000)>>16;
+	desc->other = (other & 0xf);
+	desc->base24_31 = (base & 0xff000000)>>24;
+	return;
+}
+
+/*
+ * 'init_code_desc' initialise un descripteur de segment de code.
+ * 'init_data_desc' initialise un descripteur de segment de data.
+ * 'desc' est l'adresse lineaire du descripteur a initialiser.
+ */
+void init_code_desc(u32 base, u32 limite, struct gdtdesc* desc) {
+	init_gdt_desc(base, limite, 0x9B, 0x0D, desc);
+}
+
+void init_data_desc(u32 base, u32 limite, struct gdtdesc* desc) {
+	init_gdt_desc(base, limite, 0x93, 0x0D, desc);
+}
+
+/*
+ * 'add_gdt_desc' ajoute dans la GDT le descripteur passe en argument.
+ * 'kgdtptr', definie dans 'gdt.h' est une variable globale correspondant
+ * a un index dans la GDT. Elle pointe sur un descripteur vacant dans
+ * la table. Attention, aucun controle n'est effectue pour empeche
+ * les debordements de la GDT.
+ */
+void add_gdt_desc(struct gdtdesc desc) {
+	kgdt[kgdtptr] = desc;
+	kgdtptr++;
+}
+
+/*
+ * Cette fonction initialise la GDT apres que le kernel soit charge
+ * en memoire. Une GDT est deja operationnelle, mais c'est celle qui
+ * a ete initialisee par le secteur de boot et qui ne correspond
+ * pas forcement a celle que l'on souhaite pour bosokernel.
+ */
+void init_gdt(void) {
+	struct gdtdesc code, data, stack;
+
+	/* initialisation des descripteurs de segment */
+	init_code_desc(0x0, 0xFFFFF, &code);
+	init_data_desc(0x0, 0xFFFFF, &data);
+	init_gdt_desc(0, 0x10, 0x97, 0x0D, &stack);
+	add_gdt_desc(code);
+	add_gdt_desc(data);
+	add_gdt_desc(stack);
+
+	/* initialisation de la structure pour GDTR */
+	kgdtr.limite = GDTSIZE*8;
+	kgdtr.base = GDTBASE;
+
+	/* recopie de la GDT a son adresse */
+	memcopy(kgdt, kgdtr.base, kgdtr.limite);
+
+	/* chargement du registre GDTR */
+	asm("lgdtl (kgdtr)");
+
+	/* initialisation des segments */
+	asm("	movw $0x10,%ax	\n \
+		movw %ax, %ds	\n \
+		movw %ax, %es	\n \
+		movw %ax, %fs	\n \
+		movw %ax, %gs	\n \
+		movw $0x18,%ax	\n \
+		movw %ax, %ss	\n \
+		movl $0x1FFFF,%esp	\n \
+		nop	\n \
+		nop	\n \
+		ljmp $0x08,$next	\n \
+		next:	\n");
+}
+/*
+ * "kern/util.c"
+ */
+
+/*
+ * La fonction memcopy permet de copier n octets de src vers dest.
+ * Les adresses sont lineaires.
+ */
+void memcopy(void *src, void *dest, int n)
+{
+	char *s, *d;
+	int i;
+
+	s = (char*) src;
+	d = (char*) dest;
+
+	for(i=0;i<n;i++){
+		*(d+i) = *(s+i);
+	}
+
+	return;
+}
+/*
+ * "kern/kbd.c"
+ */
+#include "../include/types.h"
+#include "../include/sys.h"
+#include "../include/kbd.h"
+
+void kbd_int(void) {
+	uchar i;
+
+	do {
+		i=inb(0x64);
+	} while((i & 0x01) == 0);
+
+	i=inb(0x60);
+	i--;
+
+	if(i<0x80){
+		putcar(kbdmap[i*4]);
+	}
+}
+/*
+ * "kern/pic.c"
+ */
+#include "../include/types.h"
+#include "../include/sys.h"
+
+void init_pic(void)
+{
+	/* MASTER */
+         /* Initialisation de ICW1 */
+         outbp(0x20,0x11);
+
+         /* Initialisation de ICW2 - vecteur de depart = 32 */
+         outbp(0x21,0x20);
+
+         /* Initialisation de ICW3 */
+         outbp(0x21,0x04);
+
+         /* Initialisation de ICW4 */
+         outbp(0x21,0x01);
+
+         /* masquage des interruptions */
+         outbp(0x21,0xFF);
+
+	/* SLAVE */
+	/* Initialisation de ICW1 */
+         outbp(0xA0,0x11);
+
+	/* Initialisation de ICW2 - vecteur de depart = 96 */
+         outbp(0xA1,0x70);
+
+	/* Initialisation de ICW3 */
+         outbp(0xA1,0x02);
+
+	/* Initialisation de ICW4 */
+         outbp(0xA1,0x01);
+
+ 	/* masquage des interruptions */
+         outbp(0xA1,0xFF);
+
+	/* Demasquage des irqs */
+         outbp(0x21,0xFD);
+}
+/*
+ * "kern/int.asm"
+ */
+extern idt_default_int, idt_int0, idt_int1, idt_int2, idt_int3, idt_int4, idt_int5, idt_int6, idt_int7, idt_int8, idt_int9, idt_int10, idt_int11, idt_int12, idt_int13, idt_int14, idt_int15, idt_int16, idt_int17, idt_int18, idt_irq0, kbd_int, idt_irq2, idt_irq3, idt_irq4, idt_irq5, idt_irq6, idt_irq7, idt_irq8
+global default_int, k_int0, k_int1, k_int2, k_int3, k_int4, k_int5, k_int6, k_int7, k_int8, k_int9, k_int10, k_int11, k_int12, k_int13, k_int14, k_int15, k_int16, k_int17, k_int18, k_irq0, k_irq1, k_irq2, k_irq3, k_irq4, k_irq5, k_irq6, k_irq7, k_irq8
+default_int:
+	call idt_default_int
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int0:
+	call idt_int0
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int1:
+	call idt_int1
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int2:
+	call idt_int2
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int3:
+	call idt_int3
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int4:
+	call idt_int4
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int5:
+	call idt_int5
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int6:
+	call idt_int6
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int7:
+	call idt_int7
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int8:
+	call idt_int8
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int9:
+	call idt_int9
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int10:
+	call idt_int10
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int11:
+	call idt_int11
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int12:
+	call idt_int12
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int13:
+	call idt_int13
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int14:
+	call idt_int14
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int15:
+	call idt_int15
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int16:
+	call idt_int16
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int17:
+	call idt_int17
+	mov al,0x20
+	out 0x20,al
+	iret
+k_int18:
+	call idt_int18
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq0:
+	call idt_irq0
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq1:
+	call kbd_int
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq2:
+	call idt_irq2
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq3:
+	call idt_irq3
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq4:
+	call idt_irq4
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq5:
+	call idt_irq5
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq6:
+	call idt_irq6
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq7:
+	call idt_irq7
+	mov al,0x20
+	out 0x20,al
+	iret
+k_irq8:
+	call idt_irq8
+	mov al,0x20
+	out 0x20,al
+	iret

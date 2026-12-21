@@ -1,0 +1,75 @@
+JOURNAL: BosoKernel
+TITULO: 6. Passer en mode protege, mise en oeuvre en langage C • Neperos
+URL: https://www.neperos.com/article/szzs16e74ab259fa
+AUTOR: eZine
+PUBLICADO: 
+
+==============================================================================
+#define GDTBASE	0x800	/* addr. physique ou doit resider la gdt */
+#define GDTSIZE	0xFF	/* nombre max. de descripteurs dans la table */
+/* descripteur de segment */
+typedef struct {
+	u16 lim0_15;
+	u16 base0_15;
+	u8 base16_23;
+	u8 acces;
+	u8 lim16_19 : 4;
+	u8 other : 4;
+	u8 base24_31;
+} gdtdesc __attribute__ ((packed));
+
+/* registre GDTR */
+struct gdtr {
+	u16 limite ;
+	u32 base ;
+} __attribute__ ((packed));
+
+struct gdtr kgdtr;
+/* table de GDT */
+gdtdesc kgdt[GDTSIZE] = {0, 0, 0, 0, 0, 0, 0};
+/* pointeur sur un descripteur libre dans la GDT */
+unsigned int kgdtptr = 1;
+void scrollup (unsigned int);
+void putcar(uchar);
+void print (char*);
+void dump(uchar*,int);
+/*
+ * Cette fonction initialise la GDT apres que le kernel soit charge
+ * en memoire. Une GDT est deja operationnelle, mais c'est celle qui
+ * a ete initialisee par le secteur de boot et qui ne correspond
+ * pas forcement a celle que l'on souhaite pour bosokernel.
+ */
+void init_gdt(void) {
+	gdtdesc code, data, stack;
+
+	/* initialisation des descripteurs de segment */
+	init_code_desc(0x0, 0xFFFFF, &code;);
+	init_data_desc(0x0, 0xFFFFF, &data;);
+	init_gdt_desc(0, 0x10, 0x97, 0x0D, &stack;);
+	add_gdt_desc(code);
+	add_gdt_desc(data);
+	add_gdt_desc(stack);
+	/* initialisation de la structure pour GDTR */
+	kgdtr.limite = GDTSIZE*8;
+	kgdtr.base = GDTBASE;
+
+	/* recopie de la GDT a son adresse */
+	memcopy(kgdt, kgdtr.base, kgdtr.limite);
+
+	/* chargement du registre GDTR */
+	asm("lgdtl (kgdtr)");
+
+	/* initialisation des segments */
+	asm("	movw $0x10,%ax	\n \
+		movw %ax, %ds	\n \
+		movw %ax, %es	\n \
+		movw %ax, %fs	\n \
+		movw %ax, %gs	\n \
+		movw $0x18,%ax	\n \
+		movw %ax, %ss	\n \
+		movl $0x1FFFF,%esp	\n \
+		nop	\n \
+		nop	\n \
+		ljmp $0x08,$next	\n \
+		next:	\n");
+}
