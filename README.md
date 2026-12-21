@@ -59,16 +59,10 @@ illegal practices, described or published at the time.
 This repository contains no executables; it is plain text only, as it was
 published.
 
-## How it was made
-
-Downloaded with a passive, rate-limited read of the public Neperos profile
-(`https://www.neperos.com/user/eZine`), one article at a time, then classified
-into folders by journal. Nothing was modified: each file is the article body as
-published on the site.
 
 ## Credits
 
-Thanks to **Neperos** and to the **eZine** profile
+Thanks to the **eZine** profile on **Neperos** 
 (https://www.neperos.com/user/eZine) for keeping these publications online and
 making them available to the public — this archive is only a copy of what they
 have preserved, and without their work it would not exist.
