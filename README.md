@@ -7,6 +7,20 @@ from the **eZine** profile on [Neperos](https://www.neperos.com/user/eZine).
 Every article is stored as plain text under the folder of the journal it belongs
 to, mirroring the structure of the original profile.
 
+Because GitHub only lists 1,000 entries per directory, the journals are grouped
+by their first letter:
+
+```
+ezines/
+  A/
+    AOH_MAG/          articles of that journal (.txt)
+    Anada/
+  B/
+  ...
+  0-9/
+  _otros/
+```
+
 ## Contents
 
 | | |
